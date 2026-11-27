@@ -119,3 +119,13 @@ def test_img_as_tensor_16_bit(tmpdir_factory):
     for img in (read_img_as_tensor(path, dtype=torch.uint8), decode_img_as_tensor(img_stream, dtype=torch.uint8)):
         assert img.shape == (3, 4, 4)
         assert img[:, 0].tolist() == [[0, 36, 195, 255]] * 3
+
+
+def test_img_as_tensor_16_bit_pgm():
+    # Pillow reads a 16-bit PGM in mode "I": its values are scaled to 8 bits too, instead of being clipped to white
+    gray = np.tile(np.array([0, 9362, 50000, 65535], dtype=np.uint16), (4, 1))
+    img_stream = b"P5\n4 4\n65535\n" + gray.astype(">u2").tobytes()
+
+    img = decode_img_as_tensor(img_stream, dtype=torch.uint8)
+    assert img.shape == (3, 4, 4)
+    assert img[:, 0].tolist() == [[0, 36, 195, 255]] * 3
