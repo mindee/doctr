@@ -9,7 +9,8 @@ from collections.abc import Sequence
 import numpy as np
 import torch
 from scipy.ndimage import gaussian_filter
-from torch.nn.functional import pad
+from torch.nn.functional import interpolate, pad
+from torchvision.io import decode_jpeg, encode_jpeg
 from torchvision.transforms import functional as F
 from torchvision.transforms import transforms as T
 
@@ -24,10 +25,14 @@ __all__ = [
     "RandomHorizontalFlip",
     "RandomShadow",
     "RandomResize",
+    "RandomPad",
     "GaussianBlur",
     "RandomGlare",
     "RandomLighting",
     "RandomPerspective",
+    "RandomLowResolution",
+    "JPEGCompression",
+    "RandomColorCast",
 ]
 
 
@@ -189,8 +194,8 @@ class Resize(T.Resize):
                 else:
                     offset = (0, 0)
 
-                if isinstance(target, str) or (isinstance(target, np.ndarray) and target.shape == (1,)):
-                    # Special case for orientation targets and other non-box targets, which should not be resized
+                if isinstance(target, str) or (isinstance(target, np.ndarray) and target.ndim < 2):
+                    # Special case for class targets (e.g. orientation, font style), which are not boxes to resize
                     pass
                 elif isinstance(target, dict):
                     target = {
@@ -433,7 +438,11 @@ class RandomResize(torch.nn.Module):
         if torch.rand(1) < self.p:
             scale_h = np.random.uniform(*self.scale_range)
             scale_w = np.random.uniform(*self.scale_range)
-            new_size = (int(sample.image.shape[-2] * scale_h), int(sample.image.shape[-1] * scale_w))
+            # A side scaled below one pixel is kept at one pixel, as an image can not be resized to zero pixels
+            new_size = (
+                max(1, int(sample.image.shape[-2] * scale_h)),
+                max(1, int(sample.image.shape[-1] * scale_w)),
+            )
 
             res = self._resize(
                 new_size,
@@ -449,6 +458,78 @@ class RandomResize(torch.nn.Module):
 
     def extra_repr(self) -> str:
         return f"scale_range={self.scale_range}, preserve_aspect_ratio={self.preserve_aspect_ratio}, symmetric_pad={self.symmetric_pad}, p={self.p}"  # noqa: E501
+
+
+class RandomPad(torch.nn.Module):
+    """Randomly pad the input image with its background color and align the corresponding targets
+
+    Each side gets an independent padding, filled with the background color of the image (the median color of its
+    border pixels: white for a rendered document, the paper color for a photo). Used for instance to teach a model to
+    read the crops of layout regions with their margins.
+
+    >>> import torch
+    >>> from doctr.transforms import RandomPad
+    >>> from doctr.utils import Sample
+    >>> transfo = RandomPad(max_ratio=0.5, p=0.5)
+    >>> out = transfo(Sample(image=torch.rand((3, 64, 256))))
+
+    Args:
+        max_ratio: maximum padding of each side, relative to the image height
+        p: probability to apply the transformation
+    """
+
+    def __init__(self, max_ratio: float = 0.5, p: float = 0.5) -> None:
+        super().__init__()
+        if max_ratio < 0:
+            raise ValueError("`max_ratio` must be non-negative")
+        self.max_ratio = max_ratio
+        self.p = p
+
+    @staticmethod
+    def _pad_target(target: np.ndarray, offset: tuple[int, int], size: tuple[int, int], new_size: tuple[int, int]):
+        """Map relative boxes (N, 4) or polygons (N, 4, 2) of the image to the padded image"""
+        if not ((target.ndim == 2 and target.shape[1] == 4) or (target.ndim == 3 and target.shape[1:] == (4, 2))):
+            raise ValueError(f"expected relative boxes (N, 4) or polygons (N, 4, 2), got shape {target.shape}")
+        (left, top), (h, w), (new_h, new_w) = offset, size, new_size
+        out = target.astype(np.float32, copy=True)
+        xs, ys = (out[..., [0, 2]], out[..., [1, 3]]) if out.ndim == 2 else (out[..., 0], out[..., 1])
+        new_xs, new_ys = (left + xs * w) / new_w, (top + ys * h) / new_h
+        if out.ndim == 2:
+            out[..., [0, 2]], out[..., [1, 3]] = new_xs, new_ys
+        else:
+            out[..., 0], out[..., 1] = new_xs, new_ys
+        return out
+
+    def forward(self, sample: Sample) -> Sample:
+        if torch.rand(1) >= self.p:
+            return sample
+        img = sample.image  # (C, H, W)
+        _, h, w = img.shape
+        top, bottom, left, right = (torch.rand(4) * self.max_ratio * h).long().tolist()
+        new_h, new_w = top + h + bottom, left + w + right
+        # Background color: the median color of the border pixels
+        border = torch.cat([img[:, 0], img[:, -1], img[:, :, 0], img[:, :, -1]], dim=1)
+        background = border.median(dim=1).values
+        out = background[:, None, None].repeat(1, new_h, new_w)
+        out[:, top : top + h, left : left + w] = img
+
+        target = sample.target
+        # Class targets (e.g. orientation, font style) are left unchanged
+        if isinstance(target, np.ndarray) and target.ndim >= 2:
+            target = self._pad_target(target, (left, top), (h, w), (new_h, new_w))
+        elif isinstance(target, dict):
+            target = {
+                key: self._pad_target(value, (left, top), (h, w), (new_h, new_w))
+                if isinstance(value, np.ndarray)
+                else value
+                for key, value in target.items()
+            }
+        # The padded areas are not valid image content
+        mask = None if sample.mask is None else pad(sample.mask, (left, right, top, bottom), value=False)
+        return sample.replace(image=out, target=target, mask=mask)
+
+    def extra_repr(self) -> str:
+        return f"max_ratio={self.max_ratio}, p={self.p}"
 
 
 def _apply_float_photometric(sample: Sample, fn) -> Sample:
@@ -551,3 +632,111 @@ class RandomPerspective(torch.nn.Module):
 
     def extra_repr(self) -> str:
         return f"distortion={self.distortion}"
+
+
+class RandomLowResolution(torch.nn.Module):
+    """Shrinks the image to a random low resolution: the words of a page rendered or scanned at 100-150 dpi are
+    only 15-30 px high, and their strokes look blurred and thick once upscaled to the input size of a model. The
+    aspect ratio is kept, and the relative boxes of the target remain valid.
+
+    >>> import torch
+    >>> from doctr.transforms import RandomLowResolution
+    >>> from doctr.utils import Sample
+    >>> transfo = RandomLowResolution(height_range=(14, 34), p=0.5)
+    >>> out = transfo(Sample(image=torch.rand((3, 64, 256))))
+
+    Args:
+        height_range: minimum and maximum height of the image after shrinking, in pixels (an image already smaller
+            is left unchanged)
+        p: probability to apply the transformation
+    """
+
+    def __init__(self, height_range: tuple[int, int] = (14, 34), p: float = 0.5) -> None:
+        super().__init__()
+        if not 1 <= height_range[0] <= height_range[1]:
+            raise ValueError("`height_range` must be a (min, max) range of positive heights")
+        self.height_range = height_range
+        self.p = p
+
+    def forward(self, sample: Sample) -> Sample:
+        if torch.rand(1) >= self.p:
+            return sample
+        img = sample.image
+        h, w = img.shape[-2:]
+        height = int(torch.randint(self.height_range[0], self.height_range[1] + 1, (1,)))
+        if height >= h:
+            return sample
+        size = (height, max(1, round(w * height / h)))
+        out = interpolate(img[None].float(), size=size, mode="bilinear", antialias=True)[0]
+        out = out.round().clamp(0, 255).to(img.dtype) if img.dtype == torch.uint8 else out.clamp(0, 1)
+        mask = None if sample.mask is None else interpolate(sample.mask[None, None].float(), size=size)[0, 0] > 0.5
+        return sample.replace(image=out, mask=mask)
+
+    def extra_repr(self) -> str:
+        return f"height_range={self.height_range}, p={self.p}"
+
+
+class JPEGCompression(torch.nn.Module):
+    """Compresses the image as a JPEG of random quality: the block and ringing artifacts of scans and photos
+
+    >>> import torch
+    >>> from doctr.transforms import JPEGCompression
+    >>> from doctr.utils import Sample
+    >>> transfo = JPEGCompression(quality_range=(35, 90), p=0.3)
+    >>> out = transfo(Sample(image=torch.rand((3, 64, 256))))
+
+    Args:
+        quality_range: minimum and maximum JPEG quality (1-100)
+        p: probability to apply the transformation
+    """
+
+    def __init__(self, quality_range: tuple[int, int] = (35, 90), p: float = 0.5) -> None:
+        super().__init__()
+        if not 1 <= quality_range[0] <= quality_range[1] <= 100:
+            raise ValueError("`quality_range` must be a (min, max) range of qualities between 1 and 100")
+        self.quality_range = quality_range
+        self.p = p
+
+    def forward(self, sample: Sample) -> Sample:
+        if torch.rand(1) >= self.p:
+            return sample
+        img = sample.image
+        quality = int(torch.randint(self.quality_range[0], self.quality_range[1] + 1, (1,)))
+        as_uint8 = img if img.dtype == torch.uint8 else (img * 255).round().clamp(0, 255).to(torch.uint8)
+        out = decode_jpeg(encode_jpeg(as_uint8.cpu(), quality=quality)).to(img.device)
+        return sample.replace(image=out if img.dtype == torch.uint8 else out.to(img.dtype) / 255)
+
+    def extra_repr(self) -> str:
+        return f"quality_range={self.quality_range}, p={self.p}"
+
+
+class RandomColorCast(torch.nn.Module):
+    """Multiplies each color channel by a random gain: the faint color cast of a scanner or of the white balance of
+    a photo. Keep the gains small when colors are labels, so that a black ink does not turn into a colored one.
+
+    >>> import torch
+    >>> from doctr.transforms import RandomColorCast
+    >>> from doctr.utils import Sample
+    >>> transfo = RandomColorCast(max_gain=0.04, p=0.3)
+    >>> out = transfo(Sample(image=torch.rand((3, 64, 256))))
+
+    Args:
+        max_gain: maximum relative change of each channel (0.04 = gains between 0.96 and 1.04)
+        p: probability to apply the transformation
+    """
+
+    def __init__(self, max_gain: float = 0.04, p: float = 0.5) -> None:
+        super().__init__()
+        if max_gain < 0:
+            raise ValueError("`max_gain` must be non-negative")
+        self.max_gain = max_gain
+        self.p = p
+
+    def forward(self, sample: Sample) -> Sample:
+        if torch.rand(1) >= self.p:
+            return sample
+        gains = 1 + self.max_gain * (2 * torch.rand(sample.image.shape[0], 1, 1) - 1)
+        return _apply_float_photometric(sample, lambda img: img * gains.to(img.device))
+
+    def extra_repr(self) -> str:
+        return f"max_gain={self.max_gain}, p={self.p}"

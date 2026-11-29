@@ -118,6 +118,22 @@ Cell polygons are ordered top-left, top-right, bottom-right, bottom-left. Logica
 inclusive: a cell spanning one row and one column has equal start and end indices.
 :::
 
+:::{tab-item} Formula
+`images/` contains images of **formulas** and `labels.json` their LaTeX source, without math delimiters:
+
+```{code-block} javascript
+:caption: labels.json
+
+{
+  "img_1.png": "\\frac{a}{b^{2}}",
+  "img_2.png": "\\sum_{i=1}^{n} x_{i}"
+}
+```
+
+The labels are split into LaTeX tokens with {func}`~doctr.datasets.tokenize_latex`, raw or already separated by
+spaces.
+:::
+
 :::{tab-item} Orientation
 No labels: a folder of **upright** images. The script rotates them to generate the training targets.
 
@@ -127,6 +143,24 @@ train_set/
 ├── sample_img_02.png
 └── ...
 ```
+:::
+
+:::{tab-item} Font style
+`images/` contains **word crops** and `labels.json` their style attributes (other keys, such as the text, are
+ignored). The classes of each attribute are listed in `doctr.datasets.FONT_STYLE_ATTRIBUTES`:
+
+```{code-block} javascript
+:caption: labels.json
+
+{
+  "img_1.jpg": {
+    "bold": true, "italic": false, "underline": "double", "strikethrough": false,
+    "color": "red", "highlight": null, "category": "SERIF", "family": "Lora"
+  }
+}
+```
+
+A split can also be a folder of such folders (e.g. dataset shards), which are concatenated.
 :::
 ::::
 
@@ -175,6 +209,17 @@ python references/table/train.py tablecenternet \
 [Full guide](https://github.com/mindee/doctr/tree/main/references/table#readme), including a toy dataset to try
 the pipeline end to end.
 
+### Formula recognition
+
+```bash
+python references/formula/train.py formulanet \
+  --train_path path/to/train_set --val_path path/to/val_set --epochs 5
+```
+
+The samples with a token out of the vocabulary are skipped: `build_vocab.py` extends the vocabulary with the tokens of
+your labels (`--vocab vocab.json`). [Full guide](https://github.com/mindee/doctr/tree/main/references/formula#readme),
+including a toy dataset to try the pipeline end to end.
+
 ### Orientation classifiers
 
 ```bash
@@ -184,6 +229,17 @@ python references/classification/train_orientation.py mobilenet_v3_small_page_or
 ```
 
 [Full guide](https://github.com/mindee/doctr/tree/main/references/classification#readme).
+
+### Font style classifier
+
+```bash
+python references/classification/train_font_style.py mobilenet_v3_small_font_style \
+  --train_path path/to/train_set --val_path path/to/val_set --epochs 100 \
+  --class-weights underline strikethrough color highlight category family --label-smoothing 0.1
+```
+
+The script reports the accuracy and macro F1 score of each attribute, and keeps the checkpoint with the best mean
+macro F1. [Full guide](https://github.com/mindee/doctr/tree/main/references/classification#readme).
 
 ## Hardware
 

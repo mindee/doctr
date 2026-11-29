@@ -65,9 +65,11 @@ Run `doctr-cli --help` for the full list with default values.
 
 | Argument          | Default | Description                                                                                 |
 | ----------------- | ------- | ------------------------------------------------------------------------------------------- |
-| `--input_path`    | —       | **Required.** One or more images, PDF files, or `http(s)://` URLs of web pages               |
+| `--input_path`    | -       | **Required.** One or more images, PDF files, folders of those, or `http(s)://` URLs of web pages |
 | `--pdf_password`  | `None`  | Password of encrypted PDF files                                                             |
 | `--pdf_scale`     | `2`     | PDF rendering scale (1 corresponds to 72 dpi)                                               |
+| `--page_chunk_size` | `32`  | Number of pages decoded & processed at once: bounds the memory footprint on long documents |
+| `--on_error`      | `raise` | A file of a folder or a page that cannot be read: `raise` stops the run (the results of the pages before it are still saved), `skip` skips it with a warning |
 
 ### Models
 
@@ -91,8 +93,10 @@ Run `doctr-cli --help` for the full list with default values.
 | `--confidence_aggregation`                       | model     | `mean`, `min`, `max`, `median`, `geometric_mean` or `harmonic_mean`     |
 | `--detect_orientation`                           | off       | Estimate the orientation of each page                                  |
 | `--detect_language`                              | off       | Estimate the language of each page                                     |
+| `--detect_font_style`                            | off       | Classify the font style of each word, marked up in the text exports   |
 | `--detect_layout`                                | off       | Attach the layout regions to each page                                 |
 | `--detect_tables`                                | off       | Recognize tables (enables the layout model)                            |
+| `--detect_formulas`                              | off       | Read formulas as LaTeX (enables the layout model)                      |
 | `--ignore_regions CLASS [CLASS ...]`             | none      | Layout classes to mask before OCR, e.g. `Picture Table`                |
 | `--export_as_straight_boxes`                     | off       | Export straight boxes with `--no-assume_straight_pages`                |
 | `--preserve_original_coords`                     | off       | With `--straighten_pages`, map the boxes back to the original pages    |
@@ -118,6 +122,7 @@ Run `doctr-cli --help` for the full list with default values.
 | `--reading_order` / `--no-reading_order`          | on                            | Linearize JSON and hOCR exports in reading order                            |
 | `--escape` / `--no-escape`                        | on                            | Escape markup characters (Markdown, AsciiDoc)                               |
 | `--include_furniture` / `--no-include_furniture`  | on                            | Include page headers, footers and footnotes                                 |
+| `--font_style_markup` / `--no-font_style_markup`  | on                            | Mark up the font style of `--detect_font_style` (Markdown, AsciiDoc, HTML, hOCR) |
 | `--images`                                        | `placeholder`                 | Figures in Markdown, AsciiDoc and HTML: `none`, `placeholder`, `embedded`, `referenced` (see [figures](exporting.md#figures)) |
 | `--image_dir`                                     | `<output name>_images`        | Directory of the figures with `--images referenced`                         |
 | `--image_format`                                  | `png`                         | `png`, `jpg`, `jpeg` or `webp`                                              |
@@ -129,7 +134,7 @@ Run `doctr-cli --help` for the full list with default values.
 ## Output files
 
 - **JSON** contains the full structure: pages (dimensions, orientation, language, layout), blocks, lines and words
-  with their confidence and geometry, and the tables with `--detect_tables`.
+  with their confidence and geometry, the tables with `--detect_tables` and the formulas with `--detect_formulas`.
 - **Text-like formats** (`txt`, `md`, `adoc`, `html`) are written to a single file.
 - **hOCR** describes one page per file: `--output doc.xml` on a three-page document writes `doc_page_1.xml`,
   `doc_page_2.xml` and `doc_page_3.xml`.

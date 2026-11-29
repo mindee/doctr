@@ -3,6 +3,7 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
@@ -36,9 +37,15 @@ class KIEPredictor(nn.Module, _KIEPredictor):
             page. Doing so will slightly deteriorate the overall latency.
         detect_language: if True, the language prediction will be added to the predictions for each
             page. Doing so will slightly deteriorate the overall latency.
+        detect_font_style: if True, the font style of each word (bold, italic, underline, strikethrough, colors, font
+            category, handwriting and closest font family) is classified and added to the predictions. Doing so will
+            slightly deteriorate the overall latency.
         preserve_original_coords: if True and straighten_pages is True, bounding boxes are mapped back to the
             original page coordinates. Useful for redaction and annotation.
         layout_predictor: optional layout detection module
+        page_chunk_size: the maximum number of pages processed at once (32 by default) for lazy page sources
+            (cf. `DocumentFile.from_pdf(..., lazy=True)`), iterators and :meth:`stream`, with a memory footprint that
+            does not grow with the number of pages. Lists and tuples of pages are processed in a single pass.
         **kwargs: keyword args of `DocumentBuilder`
     """
 
@@ -52,6 +59,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
         symmetric_pad: bool = True,
         detect_orientation: bool = False,
         detect_language: bool = False,
+        detect_font_style: bool = False,
         preserve_original_coords: bool = False,
         layout_predictor: LayoutPredictor | None = None,
         **kwargs: Any,
@@ -67,6 +75,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
             symmetric_pad,
             detect_orientation,
             preserve_original_coords=preserve_original_coords,
+            detect_font_style=detect_font_style,
             **kwargs,
         )
         self.detect_orientation = detect_orientation
@@ -75,6 +84,26 @@ class KIEPredictor(nn.Module, _KIEPredictor):
 
     @torch.inference_mode()
     def forward(
+        self,
+        pages: Sequence[np.ndarray] | Iterable[np.ndarray],
+        **kwargs: Any,
+    ) -> Document:
+        """Predict on a document
+
+        Args:
+            pages: a list of pages (numpy arrays of shape H x W x C), processed in a single pass, or a lazy page
+                source (cf. `DocumentFile.from_pdf(..., lazy=True)`) or any iterable of pages, processed chunk by
+                chunk (`page_chunk_size` pages at a time) with a bounded memory footprint
+            **kwargs: keyword arguments forwarded to the sub-predictors, and `on_error` for lazy page sources
+                (cf. :meth:`stream`): "skip" leaves out the pages that cannot be read instead of raising an error
+
+        Returns:
+            the predicted document
+        """
+        return self._run(pages, **kwargs)
+
+    @torch.inference_mode()
+    def _predict_pages(
         self,
         pages: list[np.ndarray],
         **kwargs: Any,
@@ -131,7 +160,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
             det_pages = self._mask_regions(pages, regions)
 
             # Forward again to get predictions on straight pages
-            loc_preds = self.det_predictor(det_pages, **kwargs)
+            loc_preds = self._detect_straightened(loc_preds, _orig_pages, pages, det_pages, **kwargs)
 
         dict_loc_preds: dict[str, list[np.ndarray]] = invert_data_structure(loc_preds)  # type: ignore[assignment]
 
@@ -169,13 +198,19 @@ class KIEPredictor(nn.Module, _KIEPredictor):
                 assume_horizontal=self._page_orientation_disabled,
             )
 
+        # The word boxes before rectification, from which the font style crops are extracted
+        crop_loc_preds = dict(dict_loc_preds)
+        orientation_idxs: dict[str, Any] = dict.fromkeys(dict_loc_preds)
         # Rectify crop orientation
         crop_orientations: Any = {}
         if not self.assume_straight_pages:
             for class_name in dict_loc_preds.keys():
-                crops[class_name], dict_loc_preds[class_name], word_orientations = self._rectify_crops(
-                    crops[class_name], dict_loc_preds[class_name]
-                )
+                (
+                    crops[class_name],
+                    dict_loc_preds[class_name],
+                    word_orientations,
+                    orientation_idxs[class_name],
+                ) = self._rectify_crops(crops[class_name], dict_loc_preds[class_name])
                 crop_orientations[class_name] = [
                     {"value": orientation[0], "confidence": orientation[1]} for orientation in word_orientations
                 ]
@@ -200,6 +235,15 @@ class KIEPredictor(nn.Module, _KIEPredictor):
         objectness_scores_per_page: list[dict] = invert_data_structure(objectness_scores)  # type: ignore[assignment]
         text_preds_per_page: list[dict] = invert_data_structure(text_preds)  # type: ignore[assignment]
         crop_orientations_per_page: list[dict] = invert_data_structure(word_crop_orientations)  # type: ignore[assignment]
+        # Classify the font style of the (rectified) crops of each class
+        font_styles_per_page: list[dict] | None = None
+        if self.font_style_predictor is not None:
+            font_styles: dict[str, list[Any]] = {
+                class_name: self._predict_font_styles(pages, crop_loc_preds[class_name], orientation_idxs[class_name])
+                or []
+                for class_name in crops
+            }
+            font_styles_per_page = invert_data_structure(font_styles) or None  # type: ignore[assignment]
 
         if self.detect_language:
             languages = [get_language(self.get_text(text_pred)) for text_pred in text_preds_per_page]
@@ -217,6 +261,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
             orientations,
             languages_dict,
             regions,
+            font_styles=font_styles_per_page,
         )
 
         # manipulate the already built Document to restore the original pages / shapes and geometries

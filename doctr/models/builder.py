@@ -15,6 +15,7 @@ from scipy.cluster.hierarchy import fclusterdata
 from doctr.io.elements import (
     Block,
     Document,
+    Formula,
     KIEDocument,
     KIEPage,
     LayoutElement,
@@ -25,9 +26,9 @@ from doctr.io.elements import (
     TableCell,
     Word,
 )
+from doctr.models.table_structure.grid import assemble_page_table
 from doctr.utils.geometry import (
     estimate_page_angle,
-    order_points,
     resolve_enclosing_bbox,
     resolve_enclosing_rbbox,
     rotate_boxes,
@@ -449,268 +450,99 @@ class DocumentBuilder(NestedObject):
             elements.append(LayoutElement(layout_type=str(cname), confidence=float(score), geometry=geometry))
         return elements
 
-    @staticmethod
-    def _word_centers(boxes: np.ndarray) -> np.ndarray:
-        """Return the (x, y) center of each word box.
-
-        Args:
-            boxes: word boxes of shape (N, 4) (straight: x1, y1, x2, y2) or (N, 4, 2) (rotated polygon)
-
-        Returns:
-            array of shape (N, 2) with the relative center coordinates of each box
-        """
-        if boxes.ndim == 3:  # rotated polygons (N, 4, 2)
-            return boxes.mean(axis=1)
-        return np.stack([(boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2], axis=1)
-
-    @staticmethod
-    def _as_cell_polygon(geometry: Any) -> np.ndarray:
-        """Normalize a cell geometry to a (4, 2) polygon.
-
-        Straight-page table predictions store cells as flat (xmin, ymin, xmax, ymax) boxes, while rotated-page
-        predictions store (4, 2) corner polygons: both are mapped to a (4, 2) polygon (TL, TR, BR, BL).
-
-        Args:
-            geometry: the raw cell geometry
-
-        Returns:
-            array of shape (4, 2) with the polygon vertices
-        """
-        arr = np.asarray(geometry, dtype=np.float32)
-        if arr.ndim == 1:  # straight box (xmin, ymin, xmax, ymax)
-            x0, y0, x1, y1 = arr
-            return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float32)
-        return order_points(arr.reshape(-1, 2))
-
-    @staticmethod
-    def _points_in_polygons(points: np.ndarray, polys: np.ndarray) -> np.ndarray:
-        """Vectorized ray casting: test every point against every polygon at once.
-
-        Args:
-            points: array of shape (N, 2) with the (x, y) coordinates of the points
-            polys: array of shape (C, V, 2) with the polygon vertices
-
-        Returns:
-            boolean array of shape (N, C), True where point n lies inside polygon c
-        """
-        if points.shape[0] == 0 or polys.shape[0] == 0:
-            return np.zeros((points.shape[0], polys.shape[0]), dtype=bool)
-        px = points[:, 0].astype(np.float64)[:, None, None]
-        py = points[:, 1].astype(np.float64)[:, None, None]
-        vi = polys.astype(np.float64)  # (C, V, 2)
-        vj = np.roll(vi, 1, axis=1)  # previous vertex, with wrap-around
-        xi, yi = vi[None, ..., 0], vi[None, ..., 1]
-        xj, yj = vj[None, ..., 0], vj[None, ..., 1]
-        crossing = ((yi > py) != (yj > py)) & (px < (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi)
-        # A point is inside when a ray crosses the polygon boundary an odd number of times
-        return (crossing.sum(axis=-1) % 2).astype(bool)
-
-    @staticmethod
-    def _order_cell_words(w_idcs: list[int], centers: np.ndarray, heights: np.ndarray) -> list[int]:
-        """Order the words of a table cell in reading order: rows top to bottom, words left to right.
-
-        Args:
-            w_idcs: indices of the cell's words
-            centers: word centers of shape (N, 2), de-skewed for rotated pages
-            heights: per-word heights of shape (N,) (rotation-invariant)
-
-        Returns:
-            the cell's word indices in reading order
-        """
-        idcs = sorted(w_idcs, key=lambda i: float(centers[i][1]))
-        med_height = float(np.median([heights[i] for i in idcs]))
-        if not np.isfinite(med_height) or med_height <= 0:
-            med_height = 1.0
-        rows: list[list[int]] = [[idcs[0]]]
-        y_sum = float(centers[idcs[0]][1])
-        for idx in idcs[1:]:
-            if float(centers[idx][1]) - y_sum / len(rows[-1]) < med_height / 2:
-                rows[-1].append(idx)
-                y_sum += float(centers[idx][1])
-            else:
-                rows.append([idx])
-                y_sum = float(centers[idx][1])
-        return [idx for row in rows for idx in sorted(row, key=lambda i: float(centers[i][0]))]
-
-    @staticmethod
-    def _localize_logic(cells: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
-        """Re-index a table's logical coordinates to a local 0-based grid.
-
-        The table model returns logical (row/column) coordinates that may carry a constant offset; shifting them
-        so that the smallest row/column start is 0 makes the grid directly usable by :meth:`Table.to_grid`.
-
-        Args:
-            cells: the cells of a single table
-
-        Returns:
-            a tuple `(cells, num_rows, num_cols)` with the re-indexed cells and the table dimensions
-        """
-        min_row = min(int(c["row_start"]) for c in cells)
-        min_col = min(int(c["col_start"]) for c in cells)
-        norm: list[dict[str, Any]] = []
-        max_row = max_col = 0
-        for c in cells:
-            nc = dict(c)
-            nc["row_start"] = int(c["row_start"]) - min_row
-            nc["row_end"] = int(c["row_end"]) - min_row
-            nc["col_start"] = int(c["col_start"]) - min_col
-            nc["col_end"] = int(c["col_end"]) - min_col
-            max_row, max_col = max(max_row, nc["row_end"]), max(max_col, nc["col_end"])
-            norm.append(nc)
-        return norm, max_row + 1, max_col + 1
-
-    @classmethod
-    def _table_grids(
-        cls, page_table: dict[str, Any] | list[dict[str, Any]] | None
-    ) -> list[tuple[list[dict[str, Any]], int, int]]:
-        """Normalize the table structure prediction(s) of a page to non-empty grids with local logical coordinates
-
-        Args:
-            page_table: a single grid, a list of grids or None (cf. `_build_tables`)
-
-        Returns:
-            the cells, number of rows and number of columns of each non-empty grid
-        """
-        raw_tables = [] if page_table is None else [page_table] if isinstance(page_table, dict) else list(page_table)
-        return [cls._localize_logic(raw["cells"]) for raw in raw_tables if raw and len(raw.get("cells", [])) > 0]
-
-    @classmethod
-    def _assign_cell_words(cls, centers: np.ndarray, polys: np.ndarray, consumed: np.ndarray) -> list[list[int]]:
-        """Assign each word not yet consumed to at most one cell of a table, and flag it as consumed
-
-        A word goes to the first cell containing its center. A word landing just outside every cell but inside the
-        table goes to the nearest cell, within half a median cell diagonal, so table text is not dropped into the body.
-
-        Args:
-            centers: the (N, 2) word centers
-            polys: the (C, 4, 2) cell polygons, vertices ordered TL, TR, BR, BL
-            consumed: the (N,) mask of the words already assigned to a table, updated in place
-
-        Returns:
-            the word indices of each cell
-        """
-        cell_words: list[list[int]] = [[] for _ in polys]
-        free = np.flatnonzero(~consumed)
-        if free.size == 0:
-            return cell_words
-        inside = cls._points_in_polygons(centers[free], polys)  # (F, C)
-        assigned = inside.any(axis=1)
-        for w_idx, c_idx in zip(free[assigned], inside[assigned].argmax(axis=1)):
-            cell_words[c_idx].append(int(w_idx))
-            consumed[w_idx] = True
-        leftover = free[~assigned]
-        if leftover.size > 0:
-            (tx0, ty0), (tx1, ty1) = polys.reshape(-1, 2).min(axis=0), polys.reshape(-1, 2).max(axis=0)
-            cell_centers = polys.mean(axis=1)  # (C, 2)
-            max_dist = 0.5 * float(np.median(np.linalg.norm(polys[:, 2] - polys[:, 0], axis=1)))  # TL->BR diagonal
-            in_table = (
-                (centers[leftover, 0] >= tx0)
-                & (centers[leftover, 0] <= tx1)
-                & (centers[leftover, 1] >= ty0)
-                & (centers[leftover, 1] <= ty1)
-            )
-            for w_idx in leftover[in_table]:
-                dists = np.linalg.norm(cell_centers - centers[w_idx], axis=1)
-                nearest = int(dists.argmin())
-                if dists[nearest] <= max_dist:
-                    cell_words[nearest].append(int(w_idx))
-                    consumed[w_idx] = True
-        return cell_words
-
-    @staticmethod
-    def _deskew_centers(centers: np.ndarray, polys: np.ndarray) -> np.ndarray:
-        """Rotate word centers by the angle of a table, to order the words along its own axes
-
-        Args:
-            centers: the (N, 2) word centers
-            polys: the (C, 4, 2) cell polygons, vertices ordered TL, TR, BR, BL
-
-        Returns:
-            the (N, 2) de-skewed centers
-        """
-        top_edges = polys[:, 1] - polys[:, 0]  # TR - TL
-        angle = float(np.median(np.arctan2(top_edges[:, 1], top_edges[:, 0])))
-        cos_a, sin_a = np.cos(-angle), np.sin(-angle)
-        pivot = centers.mean(axis=0)
-        shifted = centers - pivot
-        return np.stack(
-            [
-                pivot[0] + shifted[:, 0] * cos_a - shifted[:, 1] * sin_a,
-                pivot[1] + shifted[:, 0] * sin_a + shifted[:, 1] * cos_a,
-            ],
-            axis=1,
-        )
-
     def _build_tables(
         self,
         boxes: np.ndarray,
         word_preds: list[tuple[str, float]],
         page_table: dict[str, Any] | list[dict[str, Any]] | None,
+        page_shape: tuple[int, int],
     ) -> tuple[list[Table], np.ndarray]:
-        """Assign detected words to table cells and build the page tables.
+        """Build the tables of a page from their structure and the words of the page.
 
         Args:
             boxes: word boxes of the page, of shape (N, 4) or (N, 4, 2), in relative coordinates
             word_preds: list of (text, confidence) for each of the N words
             page_table: the table structure prediction(s) for the page. Either a single grid
                 `{"cells": [{"geometry", "score", "row_start", "row_end", "col_start", "col_end"}], "num_rows",
-                "num_cols"}` (cell geometries in page-relative coordinates), a list of such grids, or None
+                "num_cols"}` (cell geometries in page-relative coordinates), a list of such grids, or None. The cells
+                may list the indices of their words (`"words"`, cf. `TablePredictor.predict_regions`), otherwise the
+                words are assigned to them
+            page_shape: the (height, width) of the page
 
         Returns:
             a tuple with the list of `Table` objects of the page (one per provided table) and a boolean mask of
             shape (N,) that is True for words assigned to a table (to be removed from `blocks`)
         """
         consumed = np.zeros(boxes.shape[0], dtype=bool)
-        grids = self._table_grids(page_table)
-        if len(grids) == 0:
-            return [], consumed
-        # The geometries follow the page's word geometry: straight 2-point boxes for (N, 4) word boxes, 4-point polygons
-        # for (N, 4, 2) ones. Word heights are rotation-invariant (left edge length for polygons).
+        raw_tables = [] if page_table is None else [page_table] if isinstance(page_table, dict) else list(page_table)
+        # Geometries follow the word boxes: 2-point boxes for (N, 4), 4-point polygons for (N, 4, 2)
         straight = boxes.ndim != 3
-        centers = self._word_centers(boxes) if boxes.shape[0] > 0 else np.empty((0, 2))
-        if boxes.shape[0] == 0:
-            heights = np.empty(0)
-        else:
-            heights = boxes[:, 3] - boxes[:, 1] if straight else np.linalg.norm(boxes[:, 3] - boxes[:, 0], axis=1)
-
         tables: list[Table] = []
-        for cells, num_rows, num_cols in grids:
-            polys = np.stack([self._as_cell_polygon(cell["geometry"]) for cell in cells])  # (C, 4, 2)
-            order_centers = centers if straight or centers.shape[0] == 0 else self._deskew_centers(centers, polys)
+        for raw in raw_tables:
+            if not raw or len(raw.get("cells", [])) == 0:
+                continue
+            cells, num_rows, num_cols = assemble_page_table(raw["cells"], boxes, page_shape, consumed)
             table_cells = []
-            for cell, poly, w_idcs in zip(cells, polys, self._assign_cell_words(centers, polys, consumed)):
-                if len(w_idcs) > 0:
-                    # Reading order inside the cell: rows top to bottom, words left to right (table axes)
-                    ordered = self._order_cell_words(w_idcs, order_centers, heights)
-                    value = " ".join(word_preds[i][0] for i in ordered)
-                    confidence = float(np.mean([word_preds[i][1] for i in ordered]))
-                else:
-                    value, confidence = "", float(cell["score"])
+            for cell in cells:
+                words = [word_preds[idx] for idx in cell["words"]]
                 table_cells.append(
                     TableCell(
-                        value=value,
-                        confidence=confidence,
-                        geometry=self._export_geometry(poly, straight),
-                        row_start=int(cell["row_start"]),
-                        row_end=int(cell["row_end"]),
-                        col_start=int(cell["col_start"]),
-                        col_end=int(cell["col_end"]),
-                        objectness_score=float(cell["score"]),
+                        value=" ".join(value for value, _ in words),
+                        # An empty cell falls back to the score of the table model
+                        confidence=float(np.mean([conf for _, conf in words])) if words else float(cell["score"] or 0),
+                        geometry=self._export_geometry(cell["geometry"], straight),
+                        row_start=cell["row_start"],
+                        row_end=cell["row_end"],
+                        col_start=cell["col_start"],
+                        col_end=cell["col_end"],
+                        objectness_score=cell["score"],
                     )
                 )
-            # Enclosing geometry of the whole table
-            (xmin, ymin), (xmax, ymax) = polys.reshape(-1, 2).min(axis=0), polys.reshape(-1, 2).max(axis=0)
-            corners = np.asarray([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]])
+            pts = np.concatenate([cell["geometry"] for cell in cells])
+            (xmin, ymin), (xmax, ymax) = pts.min(axis=0), pts.max(axis=0)
+            # The cells made from words have no score
+            scores = [cell["score"] for cell in cells if cell["score"] is not None]
             tables.append(
                 Table(
                     cells=table_cells,
                     num_rows=num_rows,
                     num_cols=num_cols,
-                    geometry=self._export_geometry(corners, straight),
-                    confidence=float(np.mean([float(cell["score"]) for cell in cells])),
+                    geometry=self._export_geometry(
+                        np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]]), straight
+                    ),
+                    confidence=float(np.mean(scores)) if scores else 0.0,
                 )
             )
         return tables, consumed
+
+    def _build_formulas(self, page_formulas: list[dict[str, Any]] | None, straight: bool) -> list[Formula]:
+        """Build the formulas of a page from their recognition
+
+        Args:
+            page_formulas: the formulas recognized on the page `{"geometry", "value", "confidence", "score"}`
+                (cf. `FormulaPredictor.predict_regions`), with a straight box (4,) or a polygon (4, 2) in relative
+                coordinates, or None
+            straight: whether to export the geometries as straight boxes (else as polygons)
+
+        Returns:
+            the list of `Formula` objects of the page, the empty predictions left out
+        """
+        formulas: list[Formula] = []
+        for raw in page_formulas or []:
+            if not raw.get("value"):
+                continue
+            geom = np.asarray(raw["geometry"], dtype=np.float64)
+            if geom.ndim == 1:  # (xmin, ymin, xmax, ymax)
+                geom = np.array([[geom[0], geom[1]], [geom[2], geom[1]], [geom[2], geom[3]], [geom[0], geom[3]]])
+            formulas.append(
+                Formula(
+                    value=raw["value"],
+                    confidence=float(raw["confidence"]),
+                    geometry=self._export_geometry(geom, straight or self.export_as_straight_boxes),
+                    objectness_score=None if raw.get("score") is None else float(raw["score"]),
+                )
+            )
+        return formulas
 
     @staticmethod
     def _export_geometry(poly: np.ndarray, straight: bool) -> Any:
@@ -730,6 +562,7 @@ class DocumentBuilder(NestedObject):
         crop_orientations: list[dict[str, Any]],
         shape: tuple[int, int] | None = None,
         layout: list[LayoutElement] | None = None,
+        font_styles: list[dict[str, Any]] | None = None,
     ) -> list[Block]:
         """Gather independent words in structured blocks
 
@@ -742,6 +575,7 @@ class DocumentBuilder(NestedObject):
             shape: the page dimensions (height, width), used to de-skew rotated pages exactly when
                 resolving lines
             layout: optional layout regions of the page
+            font_styles: optional, the font style of each word of the page
 
         Returns:
             list of block elements
@@ -775,7 +609,13 @@ class DocumentBuilder(NestedObject):
                 if boxes.ndim == 3
                 else ((boxes[idx, 0], boxes[idx, 1]), (boxes[idx, 2], boxes[idx, 3]))
             )
-            return Word(*word_preds[idx], geometry, float(objectness_scores[idx]), crop_orientations[idx])  # type: ignore[arg-type]
+            return Word(
+                *word_preds[idx],
+                geometry,  # type: ignore[arg-type]
+                float(objectness_scores[idx]),
+                crop_orientations[idx],
+                font_styles[idx] if font_styles is not None else None,
+            )
 
         return [Block([Line([_word(idx) for idx in line]) for line in block]) for block in blocks]
 
@@ -846,6 +686,8 @@ class DocumentBuilder(NestedObject):
         languages: list[dict[str, Any]] | None = None,
         regions: list[dict[str, Any] | None] | None = None,
         tables: Sequence[dict[str, Any] | list[dict[str, Any]] | None] | None = None,
+        formulas: Sequence[list[dict[str, Any]] | None] | None = None,
+        font_styles: list[list[dict[str, Any]]] | None = None,
     ) -> Document:
         """Re-arrange detected words into structured blocks
 
@@ -868,6 +710,10 @@ class DocumentBuilder(NestedObject):
                 page: a single grid `{"cells": [...], "num_rows": int, "num_cols": int}` or a list of such grids
                 (one per table region detected by the layout model). Words assigned to any table are removed from
                 the `blocks` output of that page.
+            formulas: optional, list of N elements, where each element is the list of formulas recognized on a page
+                `{"geometry", "value", "confidence", "score"}` (cf. `FormulaPredictor.predict_regions`)
+            font_styles: optional, list of N elements, where each element is the list of the font styles of the
+                words of a page (cf. `FontStylePredictor`)
 
         Returns:
             document object
@@ -882,6 +728,8 @@ class DocumentBuilder(NestedObject):
         _languages = languages if isinstance(languages, list) else [None] * len(boxes)
         _regions = regions if isinstance(regions, list) else [None] * len(boxes)
         _tables = tables if isinstance(tables, list) else [None] * len(boxes)
+        _formulas = formulas if isinstance(formulas, list) else [None] * len(boxes)
+        _font_styles = font_styles if isinstance(font_styles, list) else [None] * len(boxes)
         if self.export_as_straight_boxes and len(boxes) > 0:
             # If boxes are already straight OK, else fit a bounding rect
             if boxes[0].ndim == 3:
@@ -901,6 +749,8 @@ class DocumentBuilder(NestedObject):
             language,
             page_regions,
             page_table,
+            page_formulas,
+            word_font_styles,
         ) in zip(  # noqa: E501
             pages,
             range(len(boxes)),
@@ -913,9 +763,11 @@ class DocumentBuilder(NestedObject):
             _languages,
             _regions,
             _tables,
+            _formulas,
+            _font_styles,
         ):
             # Build the page tables and flag the words that belong to a table
-            page_tables, consumed = self._build_tables(page_boxes, word_preds, page_table)
+            page_tables, consumed = self._build_tables(page_boxes, word_preds, page_table, shape)
             if consumed.any():
                 # Remove the words assigned to a table from the regular blocks output
                 keep = ~consumed
@@ -923,6 +775,8 @@ class DocumentBuilder(NestedObject):
                 loc_scores = loc_scores[keep]
                 word_preds = [wp for wp, k in zip(word_preds, keep) if k]
                 word_crop_orientations = [co for co, k in zip(word_crop_orientations, keep) if k]
+                if word_font_styles is not None:
+                    word_font_styles = [fs for fs, k in zip(word_font_styles, keep) if k]
 
             page_layout = self._build_layout_elements(page_regions)
             page_blocks = self._build_blocks(
@@ -932,6 +786,7 @@ class DocumentBuilder(NestedObject):
                 word_crop_orientations,
                 shape,
                 page_layout,
+                word_font_styles,
             )
             _page = Page(
                 page,
@@ -942,6 +797,7 @@ class DocumentBuilder(NestedObject):
                 language,
                 page_layout,
                 page_tables,
+                self._build_formulas(page_formulas, straight=page_boxes.ndim != 3),
             )
             if self.keep_reading_order:
                 self._apply_reading_order(_page)
@@ -978,6 +834,8 @@ class KIEDocumentBuilder(DocumentBuilder):
         languages: list[dict[str, Any]] | None = None,
         regions: list[dict[str, Any] | None] | None = None,
         tables: Sequence[dict[str, Any] | list[dict[str, Any]] | None] | None = None,
+        formulas: Sequence[list[dict[str, Any]] | None] | None = None,
+        font_styles: list[dict[str, list[dict[str, Any]]]] | None = None,
     ) -> KIEDocument:
         """Re-arrange detected words into structured predictions
 
@@ -1000,6 +858,10 @@ class KIEDocumentBuilder(DocumentBuilder):
                 page: a single grid `{"cells": [...], "num_rows": int, "num_cols": int}` or a list of such grids
                 (one per table region detected by the layout model). Words assigned to any table are removed from
                 the `blocks` output of that page. Unused for KIE documents, as tables are not supported in KIE.
+            formulas: optional, list of N elements, where each element is the list of formulas recognized on a page.
+                Unused for KIE documents, as formulas are not supported in KIE.
+            font_styles: optional, list of N dictionaries, where each element is the list of the font styles of the
+                predictions of a class
 
         Returns:
             document object
@@ -1012,6 +874,7 @@ class KIEDocumentBuilder(DocumentBuilder):
         _orientations = orientations if isinstance(orientations, list) else [None] * len(boxes)
         _languages = languages if isinstance(languages, list) else [None] * len(boxes)
         _regions = regions if isinstance(regions, list) else [None] * len(boxes)
+        _font_styles = font_styles if isinstance(font_styles, list) else [None] * len(boxes)
         if self.export_as_straight_boxes and len(boxes) > 0:
             # If boxes are already straight OK, else fit a bounding rect
             if next(iter(boxes[0].values())).ndim == 3:
@@ -1035,6 +898,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                         word_preds[k],
                         word_crop_orientations[k],
                         shape,
+                        page_font_styles[k] if page_font_styles is not None else None,
                     )
                     for k in page_boxes.keys()
                 },
@@ -1044,7 +908,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                 language,
                 self._build_layout_elements(page_regions),
             )
-            for page, _idx, shape, page_boxes, loc_scores, word_preds, word_crop_orientations, orientation, language, page_regions in zip(  # noqa: E501
+            for page, _idx, shape, page_boxes, loc_scores, word_preds, word_crop_orientations, orientation, language, page_regions, page_font_styles in zip(  # noqa: E501
                 pages,
                 range(len(boxes)),
                 page_shapes,
@@ -1055,6 +919,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                 _orientations,
                 _languages,
                 _regions,
+                _font_styles,
             )
         ]
 
@@ -1067,6 +932,7 @@ class KIEDocumentBuilder(DocumentBuilder):
         word_preds: list[tuple[str, float]],
         crop_orientations: list[dict[str, Any]],
         shape: tuple[int, int] | None = None,
+        font_styles: list[dict[str, Any]] | None = None,
     ) -> list[Prediction]:
         """Gather independent words in structured blocks
 
@@ -1076,6 +942,7 @@ class KIEDocumentBuilder(DocumentBuilder):
             word_preds: list of all detected words of the page, of shape N
             crop_orientations: list of orientations for each word crop
             shape: the page dimensions (height, width), used to de-skew rotated pages exactly
+            font_styles: optional, the font style of each prediction
 
         Returns:
             list of block elements
@@ -1096,6 +963,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                 geometry=tuple(tuple(pt) for pt in boxes[idx].tolist()),  # type: ignore[arg-type]
                 objectness_score=float(objectness_scores[idx]),
                 crop_orientation=crop_orientations[idx],
+                font_style=font_styles[idx] if font_styles is not None else None,
             )
             if boxes.ndim == 3
             else Prediction(
@@ -1104,6 +972,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                 geometry=((boxes[idx, 0], boxes[idx, 1]), (boxes[idx, 2], boxes[idx, 3])),
                 objectness_score=float(objectness_scores[idx]),
                 crop_orientation=crop_orientations[idx],
+                font_style=font_styles[idx] if font_styles is not None else None,
             )
             for idx in idxs
         ]

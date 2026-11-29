@@ -6,6 +6,7 @@
 from collections.abc import Collection
 from typing import Any
 
+from doctr.io.elements import Document, KIEDocument
 from doctr.models.builder import KIEDocumentBuilder
 
 from ..classification.predictor import OrientationPredictor
@@ -32,11 +33,17 @@ class _KIEPredictor(_OCRPredictor):
             be masked out (filled with black) before passing the pages to the detection/recognition modules.
         preserve_original_coords: if True and straighten_pages is True, bounding boxes are mapped back to the
             original page coordinates. Useful for redaction and annotation.
+        page_chunk_size: the maximum number of pages processed at once for lazy page sources, iterators and
+            `stream`, so that the memory footprint does not grow with the number of pages. Lists and tuples of pages
+            are processed in a single pass.
+        detect_font_style: if True, the font style of each prediction (bold, italic, underline, strikethrough, colors,
+            font category, handwriting and closest font family) is classified and added to the predictions.
         kwargs: keyword args of `DocumentBuilder`
     """
 
     crop_orientation_predictor: OrientationPredictor | None
     page_orientation_predictor: OrientationPredictor | None
+    _document_cls: type[Document] = KIEDocument
 
     def __init__(
         self,
@@ -47,6 +54,8 @@ class _KIEPredictor(_OCRPredictor):
         detect_orientation: bool = False,
         ignore_regions: Collection[str] | None = None,
         preserve_original_coords: bool = False,
+        page_chunk_size: int = 32,
+        detect_font_style: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -57,6 +66,8 @@ class _KIEPredictor(_OCRPredictor):
             detect_orientation,
             ignore_regions,
             preserve_original_coords=preserve_original_coords,
+            page_chunk_size=page_chunk_size,
+            detect_font_style=detect_font_style,
             **kwargs,
         )
 

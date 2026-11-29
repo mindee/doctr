@@ -3,7 +3,7 @@ import pytest
 import torch
 from PIL import Image
 
-from doctr.io import decode_img_as_tensor, read_img_as_tensor, tensor_from_numpy
+from doctr.io import decode_img_as_tensor, read_img_as_tensor, tensor_from_numpy, tensor_from_pil
 
 
 def test_read_img_as_tensor(mock_image_path):
@@ -53,6 +53,27 @@ def test_tensor_from_numpy(mock_image_stream):
     out = tensor_from_numpy(np.zeros((256, 256, 3), dtype=np.uint8), dtype=torch.uint8)
     assert out.dtype == torch.uint8
 
+    # A grayscale image gets a single channel, whatever the dtype
+    gray = np.random.default_rng(0).integers(0, 256, (32, 64), dtype=np.uint8)
+    expected = tensor_from_numpy(gray)
+    assert expected.shape == (1, 32, 64)
+    for dtype in (torch.float16, torch.uint8):
+        out = tensor_from_numpy(gray, dtype=dtype)
+        assert out.dtype == dtype
+        assert out.shape == (1, 32, 64)
+        assert torch.allclose(out.float() / (255 if dtype == torch.uint8 else 1), expected, atol=1e-3)
+    assert torch.equal(tensor_from_pil(Image.fromarray(gray), dtype=torch.uint8)[0], torch.from_numpy(gray))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.uint8])
+def test_tensor_from_numpy_views(dtype):
+    # Flipped / rotated views have negative strides, which torch.from_numpy rejects, and read-only arrays warn
+    img = np.random.default_rng(0).integers(0, 256, (16, 24, 3), dtype=np.uint8)
+    read_only = img.copy()
+    read_only.flags.writeable = False
+    for view in (img[::-1], img[:, ::-1], np.rot90(img), np.rot90(img[:1], 3), read_only):
+        assert torch.equal(tensor_from_numpy(view, dtype), tensor_from_numpy(view.copy(), dtype))
+
 
 def test_read_img_as_tensor_exif_orientation(tmpdir_factory):
     folder = tmpdir_factory.mktemp("images")
@@ -85,3 +106,16 @@ def test_img_as_tensor_transparency(tmpdir_factory):
         assert img[:, 20, 30].tolist() == [255, 0, 0]
     assert torch.all(read_img_as_tensor(path)[:, 0, 0] == 1)
     assert torch.all(decode_img_as_tensor(img_stream)[:, 0, 0] == 1)
+
+
+def test_img_as_tensor_16_bit(tmpdir_factory):
+    # A 16-bit grayscale image is scaled to 8 bits like `read_img_as_numpy` does, instead of being clipped to white
+    gray = np.tile(np.array([0, 9362, 50000, 65535], dtype=np.uint16), (4, 1))
+    path = str(tmpdir_factory.mktemp("images").join("gray16.png"))
+    Image.fromarray(gray).save(path, format="PNG")
+    with open(path, "rb") as f:
+        img_stream = f.read()
+
+    for img in (read_img_as_tensor(path, dtype=torch.uint8), decode_img_as_tensor(img_stream, dtype=torch.uint8)):
+        assert img.shape == (3, 4, 4)
+        assert img[:, 0].tolist() == [[0, 36, 195, 255]] * 3

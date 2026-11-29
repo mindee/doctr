@@ -42,11 +42,11 @@ Text, JSON, Markdown, AsciiDoc, HTML and hOCR, in reading order.
 ::::{grid} 1 2 2 2
 :gutter: 3
 
-:::{grid-item-card} {octicon}`table;1.1em` Layout analysis & tables
+:::{grid-item-card} {octicon}`table;1.1em` Layout, tables & formulas
 :link: layout_and_tables
 :link-type: doc
 
-Detect titles, figures and tables, and extract tables as row/column grids.
+Detect titles, figures and tables, extract tables as row/column grids and read formulas as LaTeX.
 :::
 
 :::{grid-item-card} {octicon}`sync;1.1em` Rotated documents
@@ -67,7 +67,7 @@ Detect several classes of fields (dates, amounts...) and read them in one pass.
 :link: standalone_predictors
 :link-type: doc
 
-Use the detection, recognition, layout, table and orientation models on their own.
+Use the detection, recognition, layout, table, formula and orientation models on their own.
 :::
 
 :::{grid-item-card} {octicon}`image;1.1em` Artefact detection

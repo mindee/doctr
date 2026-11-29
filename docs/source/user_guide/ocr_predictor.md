@@ -69,9 +69,11 @@ See [](rotated_documents.md) for a detailed guide.
 | -------------------- | ------------ | --------------------------------------------------------------------------------------------------- |
 | `detect_orientation` | `False`      | Estimate the general orientation of each page, available as `page.orientation`                    |
 | `detect_language`    | `False`      | Estimate the language of each page, available as `page.language`                                  |
+| `detect_font_style`  | `False`      | Classify the font style of each word (bold, italic, underline, colors, font family...), available as `word.font_style` (see [](results.md#font-style)) |
 | `detect_layout`      | `False`      | Run a layout model and attach its regions to each page (`page.layout`)                           |
 | `layout_arch`        | `"lw_detr_s"`| Layout architecture name or model instance                                                          |
 | `detect_tables`      | `False`      | Recognize the structure of tables (`page.tables`); enables the layout model                         |
+| `detect_formulas`    | `False`      | Read formulas as LaTeX (`page.formulas`); enables the layout model                                  |
 | `ignore_regions`     | `None`       | Layout classes to mask out before OCR, e.g. `["Picture"]`; requires the layout model (`detect_layout=True`) |
 
 See [](layout_and_tables.md).
@@ -159,6 +161,19 @@ Very wide crops are split into parts that are read separately; their confidences
 predictor.reco_predictor.split_confidence_aggregation = "mean"
 ```
 :::
+
+## Very wide crops
+
+A word crop more than 8 times wider than it is high (a long word, an ID, a URL) is split into overlapping parts that
+are read separately, and their readings are merged where they overlap. Across a repeated stretch (a run of one
+character as in `0000001`, or a pattern such as `ICI` in `PARTICIPANTS`), the readings of two neighboring parts match
+equally well at several overlap lengths. The region these two parts cover is then read once more, and the overlap
+length is chosen from that reading and from where the characters sit in each part. To merge the parts by the expected
+overlap alone, without that extra reading:
+
+```python
+predictor.reco_predictor.resolve_ambiguous_overlaps = False
+```
 
 ## Restrict the output characters
 
@@ -276,6 +291,11 @@ predictor.add_hook(pad_boxes)
 Good to know:
 
 - Hooks run in the order they were added, each one receiving the output of the previous one.
+- A list of pages is processed in a single pass: hooks receive all its pages at once. Lazy page sources, iterators
+  and `stream()` are processed chunk by chunk instead (`page_chunk_size` pages at a time, 32 by default, see
+  [](loading_documents.md#long-documents--large-collections)): hooks are then called once per chunk, with the pages of
+  that chunk only. For those, don't rely on the number of pages a hook receives, or on a list position as the page
+  index in the whole document.
 - Each returned box keeps the `objectness_score` of the closest detected box of its page; a box added on a page
   without any detection gets a score of `1`.
 - With the [KIE predictor](kie.md), hooks receive and return a dict with one such list per class.
@@ -286,20 +306,40 @@ Good to know:
 - **Reuse the predictor**: building it is the expensive part.
 - **Batch your pages**: one call on a list of pages is faster than one call per page, as the models process
   several pages and word crops at once (see `det_bs` and `reco_bs` above).
-- **Free memory between documents**: the predictor returns plain Python objects, so drop the results you no
-  longer need.
+- **Open long documents lazily**: with `lazy=True`, pages are only decoded when they are processed, and the predictor
+  works chunk by chunk (`page_chunk_size` pages at a time). A 1,000-page PDF or a folder of 100k images can then be
+  passed in a single call (see [](loading_documents.md#long-documents--large-collections)).
+- **Stream the results**: {meth}`~doctr.models.predictor.OCRPredictor.stream` yields the pages as soon as they are
+  processed, so that the results can be written as you go.
 
 ```python
-from pathlib import Path
-
 from doctr.io import DocumentFile
 from doctr.models import ocr_predictor
 
-predictor = ocr_predictor(pretrained=True)
+predictor = ocr_predictor(pretrained=True, page_chunk_size=32)
 
-for path in sorted(Path("invoices").glob("*.pdf")):
-    result = predictor(DocumentFile.from_pdf(path))
-    path.with_suffix(".txt").write_text(result.render())
+# Every PDF and image of a folder, as one lazy document
+doc = DocumentFile.from_files("invoices/", lazy=True)
+
+for page in predictor.stream(doc):
+    # The source of the page in `doc.sources`: each PDF, and each run of consecutive images, is one source
+    source_idx, page_idx = doc.locate(page.page_idx)
+    print(f"source #{source_idx}, page {page_idx + 1}: {page.render()[:80]}")
+```
+
+Page sources, iterators (e.g. a generator of frames) and `stream()` are processed chunk by chunk, and `page_idx` is
+always the index of the page in the whole input. Hooks are therefore called once per chunk, with the location
+predictions of its pages. Lists and tuples of pages are processed in a single pass, as a whole: pass them to `stream()`
+to process them chunk by chunk.
+
+On large collections, a single unreadable file should not stop the whole run: with `on_error="skip"`, the pages that
+cannot be read are left out with a warning (their `page_idx` shows as a gap), and the run goes on. A callable receives
+the index of each skipped page and the error instead:
+
+```python
+skipped = []
+for page in predictor.stream(doc, on_error=lambda page_idx, error: skipped.append((page_idx, str(error)))):
+    ...
 ```
 
 ## Next steps

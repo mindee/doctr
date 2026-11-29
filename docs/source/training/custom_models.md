@@ -113,6 +113,28 @@ predictor = ocr_predictor(pretrained=True, detect_tables=True)
 predictor.table_predictor = table_predictor(table_model)  # replace the default table model
 ```
 
+## Formula recognition models
+
+A model trained with your own vocabulary must be built with the same one:
+
+```python
+import json
+
+from doctr.models import formula_predictor, formulanet, ocr_predictor
+
+vocab = json.load(open("path/to/vocab.json"))  # cf. references/formula/build_vocab.py
+formula_model = formulanet(pretrained=False, vocab=vocab)
+formula_model.from_pretrained("path/to/formula.pt")
+
+predictor = ocr_predictor(pretrained=True, detect_formulas=True)
+predictor.formula_predictor = formula_predictor(formula_model)  # replace the default formula model
+```
+
+:::{note}
+Formula recognition (`detect_formulas=True`) reads the regions labelled `Formula`: keep this class name if your layout
+model should feed the formula model.
+:::
+
 ## Orientation classifiers
 
 The orientation classifiers are used with `assume_straight_pages=False`, `straighten_pages=True` or
@@ -137,6 +159,25 @@ predictor = ocr_predictor(pretrained=True, assume_straight_pages=False, detect_o
 predictor.page_orientation_predictor = page_orientation_predictor(page_model)
 predictor.crop_orientation_predictor = crop_orientation_predictor(crop_model)
 ```
+
+## Font style classifier
+
+The font style classifier is used with `detect_font_style=True`. Replace the default one after building the
+predictor:
+
+```python
+from doctr.models import font_style_predictor, mobilenet_v3_small_font_style, ocr_predictor
+
+style_model = mobilenet_v3_small_font_style(pretrained=False)
+style_model.from_pretrained("path/to/font_style.pt")
+
+predictor = ocr_predictor(pretrained=True, detect_font_style=True)
+predictor.font_style_predictor = font_style_predictor(style_model)
+```
+
+Any classification backbone works, as long as its `cfg["classes"]` maps each style attribute to its classes, in the
+order of the model outputs, and its `cfg["input_shape"]` is the input size it was trained with (both set by the
+training script).
 
 ## Custom pre-processing
 

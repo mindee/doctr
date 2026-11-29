@@ -15,10 +15,10 @@ directly. See the [model zoo](../models/index.md) for benchmarks.
 .. autofunction:: doctr.models.kie_predictor
 
 .. autoclass:: doctr.models.predictor.OCRPredictor
-   :members: add_hook
+   :members: add_hook, stream
 
 .. autoclass:: doctr.models.kie_predictor.KIEPredictor
-   :members: add_hook
+   :members: add_hook, stream
 
 .. autoclass:: doctr.models.builder.DocumentBuilder
 
@@ -88,21 +88,41 @@ directly. See the [model zoo](../models/index.md) for benchmarks.
 ```{eval-rst}
 .. autofunction:: doctr.models.table_structure.table_predictor
 
+.. autoclass:: doctr.models.table_structure.predictor.TablePredictor
+   :members: predict_regions
+
 .. autofunction:: doctr.models.table_structure.tablecenternet
+```
+
+## Formula recognition
+
+```{eval-rst}
+.. autofunction:: doctr.models.formula.formula_predictor
+
+.. autoclass:: doctr.models.formula.predictor.FormulaPredictor
+   :members: predict_regions
+
+.. autofunction:: doctr.models.formula.formulanet
 ```
 
 ## Classification
 
-Orientation classifiers, and the backbones used by the detection and recognition models.
+Orientation and font style classifiers, and the backbones used by the detection and recognition models.
 
 ```{eval-rst}
 .. autofunction:: doctr.models.classification.crop_orientation_predictor
 
 .. autofunction:: doctr.models.classification.page_orientation_predictor
 
+.. autofunction:: doctr.models.classification.font_style_predictor
+
+.. autoclass:: doctr.models.classification.predictor.FontStylePredictor
+
 .. autofunction:: doctr.models.classification.mobilenet_v3_small_crop_orientation
 
 .. autofunction:: doctr.models.classification.mobilenet_v3_small_page_orientation
+
+.. autofunction:: doctr.models.classification.mobilenet_v3_small_font_style
 
 .. autofunction:: doctr.models.classification.vgg16_bn_r
 
@@ -143,6 +163,8 @@ Orientation classifiers, and the backbones used by the detection and recognition
 .. autofunction:: doctr.models.classification.vit_det_m
 
 .. autofunction:: doctr.models.classification.starnet_s3
+
+.. autofunction:: doctr.models.classification.hgnetv2_b4
 ```
 
 ## Hugging Face Hub

@@ -1,15 +1,11 @@
-import os
-import tempfile
-
 import cv2
 import numpy as np
-import onnxruntime
 import pytest
 import torch
 
+from doctr.datasets import FONT_STYLE_ATTRIBUTES
 from doctr.models import classification
-from doctr.models.classification.predictor import OrientationPredictor
-from doctr.models.utils import _CompiledModule, export_model_to_onnx
+from doctr.models.classification.predictor import FontStylePredictor, OrientationPredictor
 
 
 def _test_classification(model, input_shape, output_size, batch_size=2):
@@ -52,12 +48,16 @@ def _test_classification(model, input_shape, output_size, batch_size=2):
         ["vit_det_s", (3, 32, 32), (126,)],
         ["vit_det_m", (3, 32, 32), (126,)],
         ["starnet_s3", (3, 32, 32), (126,)],
+        ["hgnetv2_b4", (3, 32, 32), (126,)],
     ],
 )
 def test_classification_architectures(arch_name, input_shape, output_size):
     # Model
     model = classification.__dict__[arch_name](pretrained=True).eval()
     _test_classification(model, input_shape, output_size)
+    # SAR, MASTER, ... rebuild their backbone with IntermediateLayerGetter, which iterates named_children() and so keeps
+    # a module shared between top-level layers only once: every top-level layer must be its own module
+    assert len(list(model.named_children())) == len(model._modules)
     # Check that you can pretrained everything up until the last layer
     assert classification.__dict__[arch_name](pretrained=True, num_classes=10)
     # Check from pretrained is a class method
@@ -160,19 +160,6 @@ def test_crop_orientation_model(mock_text_box):
     with pytest.raises(ValueError):
         _ = classification.crop_orientation_predictor(classification.textnet_tiny(pretrained=True))
 
-    # Test torch compilation
-    compiled_model = torch.compile(classification.mobilenet_v3_small_crop_orientation(pretrained=True))
-    compiled_classifier = classification.crop_orientation_predictor(compiled_model)
-
-    assert isinstance(compiled_model, _CompiledModule)
-    assert isinstance(compiled_classifier, OrientationPredictor)
-    assert compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[0] == [0, 1, 2, 3]
-    assert compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[1] == [0, -90, 180, 90]
-    assert all(
-        isinstance(pred, float)
-        for pred in compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[2]
-    )
-
 
 def test_page_orientation_model(mock_payslip):
     text_box_0 = cv2.imread(mock_payslip)
@@ -207,67 +194,53 @@ def test_page_orientation_model(mock_payslip):
     with pytest.raises(ValueError):
         _ = classification.page_orientation_predictor(classification.textnet_tiny(pretrained=True))
 
-    # Test torch compilation
-    compiled_model = torch.compile(classification.mobilenet_v3_small_page_orientation(pretrained=True))
-    compiled_classifier = classification.page_orientation_predictor(compiled_model)
 
-    assert isinstance(compiled_model, _CompiledModule)
-    assert isinstance(compiled_classifier, OrientationPredictor)
-    assert compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[0] == [0, 1, 2, 3]
-    assert compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[1] == [0, -90, 180, 90]
-    assert all(
-        isinstance(pred, float)
-        for pred in compiled_classifier([text_box_0, text_box_270, text_box_180, text_box_90])[2]
-    )
+def test_font_style_model(mock_text_box):
+    num_outputs = sum(len(classes) for classes in FONT_STYLE_ATTRIBUTES.values())
+    model = classification.mobilenet_v3_small_font_style(pretrained=False).eval()
+    assert model.cfg["classes"] == FONT_STYLE_ATTRIBUTES
+    assert model.cfg["num_classes"] == num_outputs
+    _test_classification(model, (3, 64, 256), (num_outputs,))
 
+    text_box = cv2.imread(mock_text_box)
+    classifier = classification.font_style_predictor("mobilenet_v3_small_font_style", pretrained=True, batch_size=2)
+    assert isinstance(classifier, FontStylePredictor)
+    out = classifier([text_box, text_box[:, ::-1], text_box[: text_box.shape[0] // 2]])
+    assert isinstance(out, list) and len(out) == 3
+    for style in out:
+        assert list(style) == list(FONT_STYLE_ATTRIBUTES)
+        for attribute, pred in style.items():
+            assert set(pred) == {"value", "confidence"}
+            assert pred["value"] in FONT_STYLE_ATTRIBUTES[attribute]
+            assert isinstance(pred["confidence"], float) and 0 <= pred["confidence"] <= 1
+    assert classifier([]) == []
+    # Chunked processing of an iterator gives the same predictions as a single pass
+    chunked = classification.font_style_predictor(classifier.model, batch_size=2, chunk_size=2)
+    assert chunked(iter([text_box, text_box[:, ::-1], text_box[: text_box.shape[0] // 2]])) == out
 
-@pytest.mark.parametrize(
-    "arch_name, input_shape, output_size",
-    [
-        ["vgg16_bn_r", (3, 32, 32), (126,)],
-        ["resnet18", (3, 32, 32), (126,)],
-        ["resnet31", (3, 32, 32), (126,)],
-        ["resnet34", (3, 32, 32), (126,)],
-        ["resnet34_wide", (3, 32, 32), (126,)],
-        ["resnet50", (3, 32, 32), (126,)],
-        ["magc_resnet31", (3, 32, 32), (126,)],
-        ["mobilenet_v3_small", (3, 32, 32), (126,)],
-        ["mobilenet_v3_large", (3, 32, 32), (126,)],
-        ["mobilenet_v3_small_crop_orientation", (3, 256, 256), (4,)],
-        ["mobilenet_v3_small_page_orientation", (3, 512, 512), (4,)],
-        ["vit_s", (3, 32, 32), (126,)],
-        ["vit_b", (3, 32, 32), (126,)],
-        ["textnet_tiny", (3, 32, 32), (126,)],
-        ["textnet_small", (3, 32, 32), (126,)],
-        ["textnet_base", (3, 32, 32), (126,)],
-        ["vip_base", (3, 32, 32), (126,)],
-        ["vip_tiny", (3, 32, 32), (126,)],
-        ["vit_det_s", (3, 32, 32), (126,)],
-        ["vit_det_m", (3, 32, 32), (126,)],
-        ["starnet_s3", (3, 32, 32), (126,)],
-    ],
-)
-def test_models_onnx_export(arch_name, input_shape, output_size):
-    # Model
-    batch_size = 2
-    model = classification.__dict__[arch_name](pretrained=True).eval()
-    dummy_input = torch.rand((batch_size, *input_shape), dtype=torch.float32)
-    pt_logits = model(dummy_input).detach().cpu().numpy()
-    with tempfile.TemporaryDirectory() as tmpdir:
-        # Export
-        model_path = export_model_to_onnx(model, model_name=os.path.join(tmpdir, "model"), dummy_input=dummy_input)
-
-        assert os.path.exists(model_path)
-        # Inference
-        ort_session = onnxruntime.InferenceSession(
-            os.path.join(tmpdir, "model.onnx"), providers=["CPUExecutionProvider"]
-        )
-        ort_outs = ort_session.run(["logits"], {"input": dummy_input.numpy()})
-
-    assert isinstance(ort_outs, list) and len(ort_outs) == 1
-    assert ort_outs[0].shape == (batch_size, *output_size)
-    # Check that the output is close to the PyTorch output - only warn if not close
-    try:
-        assert np.allclose(pt_logits, ort_outs[0], atol=1e-4)
-    except AssertionError:
-        pytest.skip(f"Output of {arch_name}:\nMax element-wise difference: {np.max(np.abs(pt_logits - ort_outs[0]))}")
+    with pytest.raises(ValueError):
+        classifier([text_box[..., 0]])
+    with pytest.raises(ValueError):
+        classification.font_style_predictor(arch="wrong_model", pretrained=False)
+    with pytest.raises(ValueError):
+        classification.font_style_predictor(arch=42)
+    # A model without grouped classes
+    with pytest.raises(ValueError):
+        classification.font_style_predictor(classification.mobilenet_v3_small_crop_orientation(pretrained=False))
+    # The number of outputs must match the classes
+    custom = classification.mobilenet_v3_small(pretrained=False, num_classes=4, classes={"bold": [False, True]})
+    custom.cfg["input_shape"] = (3, 64, 256)
+    with pytest.raises(ValueError):
+        classification.font_style_predictor(custom)([text_box])
+    # Another backbone trained on custom attributes
+    custom = classification.resnet18(pretrained=False, num_classes=5, classes={"bold": [False, True], "u": [0, 1, 2]})
+    custom.cfg["input_shape"] = (3, 64, 256)
+    out = classification.font_style_predictor(custom)([text_box])
+    assert list(out[0]) == ["bold", "u"]
+    with pytest.raises(ValueError):
+        FontStylePredictor(classifier.pre_processor, classifier.model, chunk_size=0)
+    with pytest.raises(ValueError):
+        FontStylePredictor(classifier.pre_processor, classifier.model, margin=-0.1)
+    # The crop margin comes from the model configuration, and can be overridden
+    assert classifier.margin == model.cfg["crop_margin"] > 0
+    assert classification.font_style_predictor(classifier.model, margin=0.0).margin == 0.0

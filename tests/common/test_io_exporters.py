@@ -451,6 +451,51 @@ def test_markdown_finalize_line(line, expected):
     assert MarkdownExporter().finalize_line(line) == expected
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # A backslash does not escape these mid-word in AsciiDoc and would be shown: use character references
+        ("snake_case", "snake&#95;case"),
+        ("C++", "C&#43;&#43;"),
+        ("*bold* #tag", "&#42;bold&#42; &#35;tag"),
+        ("x^2^ H~2~O", "x&#94;2&#94; H&#126;2&#126;O"),
+        ("{attr} <<ref>>", "&#123;attr&#125; &#60;&#60;ref&#62;&#62;"),
+        # A line made of a bracketed text would be read as a block attribute line, and dropped
+        ("[1]", "&#91;1&#93;"),
+        ("a\\b", "a&#92;b"),
+        ("plain text: 50%", "plain text: 50%"),
+        # A passthrough ($$...$$) would drop the dollars and show the references inside as is
+        ("$$<img$$", "&#36;&#36;&#60;img&#36;&#36;"),
+        # E-mail addresses are kept as is, so Asciidoctor links the whole address
+        ("mail jane_doe@example.com", "mail jane_doe@example.com"),
+        ("<john+tag@example.com>", "&#60;john+tag@example.com&#62;"),
+    ],
+)
+def test_asciidoc_escape_text(text, expected):
+    assert AsciiDocExporter().escape_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("1. first", "{empty}1. first"),
+        ("J. Smith", "{empty}J. Smith"),
+        ("iv) fourth", "{empty}iv) fourth"),
+        ("NOTE: keep dry", "{empty}NOTE: keep dry"),
+        ("WARNING: hot", "{empty}WARNING: hot"),
+        (". dot", "{empty}. dot"),
+        ("'''", "{empty}'''"),
+        ("1.5 million", "1.5 million"),
+        ("Note: lower case", "Note: lower case"),
+        ("2022 was a year", "2022 was a year"),
+        ("'90s music", "'90s music"),
+        ("'tis", "'tis"),
+    ],
+)
+def test_asciidoc_finalize_line(line, expected):
+    assert AsciiDocExporter().finalize_line(line) == expected
+
+
 def test_page_export_list_items():
     # Three separate single-line list items, each covered by its own List-item region -> three bullets
     lines = [_line_at(f"item number {idx}", 0.1, 0.1 + 0.1 * idx, 0.5, 0.13 + 0.1 * idx) for idx in range(3)]
@@ -597,7 +642,7 @@ def test_table_exports():
         "after the table",
     ]
     asciidoc = page.export_as_asciidoc()
-    assert "|===\n|Name |Qty\n\n|Bolt |12\\|3\n|===" in asciidoc
+    assert "|===\n|Name |Qty\n\n|Bolt |12&#124;3\n|===" in asciidoc
     assert asciidoc.index("before the table") < asciidoc.index("|===") < asciidoc.index("after the table")
     # Recognized tables are part of the plain text render and of the HTML export
     page = _table_page()
@@ -620,6 +665,77 @@ def test_table_exports():
     page = _page([_line_at("only text", 0.1, 0.1, 0.9, 0.15)], tables=[empty])
     assert page.export_as_markdown() == "only text"
     assert page.export_as_html() == "<p>only text</p>"
+
+
+def test_table_html_export_spans():
+    geo = ((0.1, 0.6), (0.4, 0.65))
+
+    def _table(cells, num_rows, num_cols):
+        return elements.Table(
+            cells=[elements.TableCell(value, 0.9, geo, *logic) for value, *logic in cells],
+            num_rows=num_rows,
+            num_cols=num_cols,
+            geometry=geo,
+        )
+
+    # A cell merged over rows, a cell merged over columns: written with rowspan / colspan, the covered positions skipped
+    merged = _table(
+        [
+            ("Item", 0, 1, 0, 0),
+            ("Revenue", 0, 0, 1, 2),
+            ("2023", 1, 1, 1, 1),
+            ("2024", 1, 1, 2, 2),
+            ("Widgets", 2, 2, 0, 0),
+            ("10", 2, 2, 1, 1),
+            ("12", 2, 2, 2, 2),
+        ],
+        3,
+        3,
+    )
+    assert HTMLExporter().render_table(merged) == (
+        '<table>\n<tr><th rowspan="2">Item</th><th colspan="2">Revenue</th></tr>\n'
+        "<tr><td>2023</td><td>2024</td></tr>\n"
+        "<tr><td>Widgets</td><td>10</td><td>12</td></tr>\n</table>"
+    )
+    # The dense grid of the other formats is unchanged
+    assert merged.to_grid() == [["Item", "Revenue", ""], ["", "2023", "2024"], ["Widgets", "10", "12"]]
+
+    # A merge that would hide the text of another cell is not written: the dense layout is kept, no text is lost
+    hiding = _table([("wide", 0, 0, 0, 1), ("inside", 0, 0, 1, 1), ("a", 1, 1, 0, 0), ("b", 1, 1, 1, 1)], 2, 2)
+    assert HTMLExporter().render_table(hiding) == (
+        "<table>\n<tr><th>wide</th><th>inside</th></tr>\n<tr><td>a</td><td>b</td></tr>\n</table>"
+    )
+
+    # A span reaching outside the grid is clipped to it
+    clipped = _table([("head", 0, 0, 0, 5), ("a", 1, 1, 0, 0), ("b", 1, 1, 1, 1)], 2, 2)
+    assert HTMLExporter().render_table(clipped) == (
+        '<table>\n<tr><th colspan="2">head</th></tr>\n<tr><td>a</td><td>b</td></tr>\n</table>'
+    )
+
+    # Crossing merges: the first one in row-major order wins, whatever the order of the cells
+    first, second, corner = ("", 0, 1, 0, 1), ("", 1, 2, 1, 2), ("z", 0, 0, 2, 2)
+    expected = (
+        '<table>\n<tr><th rowspan="2" colspan="2"></th><th>z</th></tr>\n'
+        "<tr><td></td></tr>\n<tr><td></td><td></td><td></td></tr>\n</table>"
+    )
+    assert HTMLExporter().render_table(_table([first, second, corner], 3, 3)) == expected
+    assert HTMLExporter().render_table(_table([second, first, corner], 3, 3)) == expected
+
+    # A row covered entirely by merges from above is dropped and the row spans crossing it shrink
+    full = _table([("A", 0, 1, 0, 0), ("B", 0, 1, 1, 1), ("x", 2, 2, 0, 0), ("y", 2, 2, 1, 1)], 3, 2)
+    assert HTMLExporter().render_table(full) == (
+        "<table>\n<tr><th>A</th><th>B</th></tr>\n<tr><td>x</td><td>y</td></tr>\n</table>"
+    )
+    tall = _table([("L", 0, 2, 0, 0), ("R", 0, 1, 1, 1), ("r2", 2, 2, 1, 1)], 3, 2)
+    assert HTMLExporter().render_table(tall) == (
+        '<table>\n<tr><th rowspan="2">L</th><th>R</th></tr>\n<tr><td>r2</td></tr>\n</table>'
+    )
+
+    # Merges sharing their top-left: the one ending first wins, whatever the order of the cells
+    down, across = ("", 0, 1, 0, 0), ("", 0, 0, 0, 1)
+    expected = '<table>\n<tr><th colspan="2"></th></tr>\n<tr><td></td><td></td></tr>\n</table>'
+    assert HTMLExporter().render_table(_table([down, across], 2, 2)) == expected
+    assert HTMLExporter().render_table(_table([across, down], 2, 2)) == expected
 
 
 # --- XML / JSON ------------------------------------------------------------------------------------------------------
@@ -898,7 +1014,7 @@ def test_page_export_images_fallbacks():
             AsciiDocExporter,
             True,
             'Fig [1], "a" <b>',
-            ['.Fig [1], "a" \\<b\\>\nimage::data:image/png;base64,', '["Fig [1], \\"a\\" <b>"]'],
+            ['.Fig &#91;1&#93;, "a" &#60;b&#62;\nimage::data:image/png;base64,', '["Fig [1], \\"a\\" <b>"]'],
         ),
         (AsciiDocExporter, True, "... continued", [".{empty}... continued\nimage::data:image/png;base64,"]),
         (AsciiDocExporter, True, None, ["image::data:image/png;base64,", "[]\n\nThe trend continued"]),
@@ -933,7 +1049,7 @@ def test_page_export_caption_formatting():
     # AsciiDoc: the caption is the block title (without the automatic "Figure N." prefix) and the alt text
     page = _figure_page(caption="Figure 1: {author} revenue")
     asciidoc = page.export_as_asciidoc(images="embedded")
-    assert '[caption=""]\n.Figure 1: \\{author\\} revenue\nimage::data:image/png;base64,' in asciidoc
+    assert '[caption=""]\n.Figure 1: &#123;author&#125; revenue\nimage::data:image/png;base64,' in asciidoc
     assert '["Figure 1: \\{author\\} revenue"]' in asciidoc
     raw = page.export_as_asciidoc(images="embedded", escape=False)
     assert '[caption=""]\n.Figure 1: {author} revenue\n' in raw and '["Figure 1: {author} revenue"]' in raw
@@ -1304,3 +1420,157 @@ def test_page_export_as_xml_figures(picture):
     assert "ocr_photo" in xml.split('name="ocr-capabilities" content="')[1].split('"')[0]
     # The raw order also carries the figures
     assert 'class="ocr_photo"' in page.export_as_xml(reading_order=False)[0].decode()
+
+
+def test_formula_exports():
+    # A display formula between two paragraphs is read in the text flow, and rendered as display math
+    lines = [_line_at(f"intro line {i} of the body", 0.1, 0.05 + 0.04 * i, 0.9, 0.08 + 0.04 * i) for i in range(3)]
+    lines += [_line_at(f"outro line {i} of the body", 0.1, 0.40 + 0.04 * i, 0.9, 0.43 + 0.04 * i) for i in range(3)]
+    formula = elements.Formula(r"\frac { a } { b } < c", 0.8, ((0.3, 0.22), (0.7, 0.32)), 0.9)
+    layout = [
+        elements.LayoutElement("Text", 0.9, ((0.08, 0.04), (0.92, 0.17))),
+        elements.LayoutElement("Formula", 0.9, ((0.3, 0.22), (0.7, 0.32))),
+        elements.LayoutElement("Text", 0.9, ((0.08, 0.39), (0.92, 0.52))),
+    ]
+    page = _page(lines, layout=layout, formulas=[formula])
+    items, labels, _ = page_reading_order(page)
+    assert [type(item).__name__ for item in items] == ["Block", "Formula", "Block"]
+    assert labels[1] == "Formula"
+    assert page.items_in_reading_order()[1] is formula
+
+    # The LaTeX source is not escaped as Markdown / AsciiDoc text, but HTML-escaped in HTML
+    assert "\n\n$$\n\\frac { a } { b } < c\n$$\n\n" in page.export_as_markdown()
+    assert "\n\n[latexmath]\n++++\n\\frac { a } { b } < c\n++++\n\n" in page.export_as_asciidoc()
+    assert '\n<div class="formula">$$\\frac { a } { b } &lt; c$$</div>\n' in page.export_as_html()
+    assert "\n\n\\frac { a } { b } < c\n\n" in page.render()
+    xml = page.export_as_xml()[0].decode()
+    assert '<span class="ocr_math" id="formula_1" title="bbox 240 220 560 320; x_wconf 80">' in xml
+    assert "ocr_math" in ET.fromstring(page.export_as_xml()[0]).find(".//{*}meta[@name='ocr-capabilities']").get(
+        "content"
+    )
+    # Raw order: blocks, then tables, then formulas
+    assert '<span class="ocr_math"' in page.export_as_xml(reading_order=False)[0].decode()
+
+    # JSON round trip
+    exported = page.export()
+    assert exported["formulas"] == [formula.export()]
+    reloaded = elements.Page.from_dict(json.loads(json.dumps(exported)))
+    assert reloaded.formulas[0].value == formula.value and reloaded.formulas[0].objectness_score == 0.9
+    assert reloaded.export_as_markdown() == page.export_as_markdown()
+
+    # An empty formula is left out of the exports
+    page = _page(lines, layout=layout, formulas=[elements.Formula("", 0.0, ((0.3, 0.22), (0.7, 0.32)))])
+    assert "$$" not in page.export_as_markdown() and "formula" not in page.export_as_html()
+
+
+def _styled_word(text, x0, **style):
+    font_style = {
+        attribute: {"value": style.get(attribute, default), "confidence": 0.9}
+        for attribute, default in (
+            ("bold", False),
+            ("italic", False),
+            ("underline", "none"),
+            ("strikethrough", False),
+            ("color", "black"),
+            ("highlight", "none"),
+            ("category", "serif"),
+            ("family", style.get("family", "Lora")),
+        )
+    }
+    return elements.Word(text, 0.95, ((x0, 0.1), (x0 + 0.08, 0.12)), 0.9, _ORIENTATION, font_style)
+
+
+def _styled_page():
+    words = [
+        _styled_word("Total", 0.1, bold=True),
+        _styled_word("amount", 0.2, bold=True),
+        _styled_word("is", 0.3),
+        _styled_word("*due*", 0.4, color="red", underline="double"),
+        _styled_word("now", 0.5, italic=True, highlight="green"),
+        _styled_word("x", 0.6, bold=True, italic=True, strikethrough=True, underline="single", highlight="yellow"),
+        _styled_word("white", 0.7, color="white", family='Q"uo\\te'),
+    ]
+    return _page([elements.Line(words)])
+
+
+def test_font_style_exports():
+    page = _styled_page()
+    # Runs of words sharing the same style are marked up once, the text is escaped inside the markup
+    assert page.export_as_markdown() == (
+        '**Total amount** is <u style="text-decoration-style: double">\\*due\\*</u> '
+        '<mark style="background: green">*now*</mark> <mark><u>~~***x***~~</u></mark> white'
+    )
+    assert page.export_as_markdown(escape=False).startswith("**Total amount** is <u")
+    assert page.export_as_html() == (
+        "<p><strong>Total amount</strong> is "
+        '<span style="color: red"><u style="text-decoration-style: double">*due*</u></span> '
+        '<mark style="background: green"><em>now</em></mark> <mark><u><s><strong><em>x</em></strong></s></u></mark> '
+        "white</p>"
+    )
+    assert page.export_as_asciidoc() == (
+        "{empty}**Total amount** is [.underline.double-underline.red]#&#42;due&#42;# [.green-background]#__now__# "
+        "[.underline.line-through.yellow-background]#**__x__**# white"
+    )
+    # Plain text is never styled
+    assert page.export_as("text") == page.render() == "Total amount is *due* now x white"
+
+    # hOCR: bold / italic words, closest font family
+    words = ET.fromstring(page.export_as_xml()[0]).findall(".//{*}span[@class='ocrx_word']")
+    assert [child.tag.split("}")[-1] for child in words[0]] == ["strong"]
+    assert words[0][0].text == "Total" and 'x_font "Lora"' in words[0].get("title")
+    assert [child.tag.split("}")[-1] for child in words[5]] == ["strong"]
+    assert [child.tag.split("}")[-1] for child in words[5][0]] == ["em"] and words[5][0][0].text == "x"
+    assert len(words[2]) == 0 and words[2].text == "is"
+    assert words[6].get("title").endswith('x_font "Q\\"uo\\\\te"')
+
+    # Without font style, the exports are unchanged
+    plain = _page([_line_at("Total amount is due", 0.1, 0.1, 0.5, 0.12)])
+    assert plain.export_as_markdown() == "Total amount is due"
+    assert plain.export_as_html() == "<p>Total amount is due</p>"
+    assert "x_font" not in plain.export_as_xml()[0].decode()
+    assert ET.fromstring(plain.export_as_xml()[0]).find(".//{*}strong") is None
+
+    # KIE
+    prediction = elements.Prediction(
+        "Total", 0.9, ((0.1, 0.1), (0.9, 0.2)), 0.9, _ORIENTATION, {"bold": {"value": True, "confidence": 0.9}}
+    )
+    kie_page = _kie_page({CLASS_NAME: [prediction]})
+    assert kie_page.export_as_markdown() == f"**{CLASS_NAME}**\n\n- **Total**"
+    assert "<li><strong>Total</strong></li>" in kie_page.export_as_html()
+    xml_word = ET.fromstring(kie_page.export_as_xml()[0]).find(".//{*}span[@class='ocrx_word']")
+    assert xml_word[0].tag.endswith("strong") and xml_word[0].text == "Total"
+
+
+def test_font_style_exports_can_be_plain():
+    # Detected font style left out of the markup: the exports of a page without font style
+    page = _styled_page()
+    plain_text = "Total amount is *due* now x white"
+    assert page.export_as_markdown(font_style=False) == "Total amount is \\*due\\* now x white"
+    assert page.export_as_asciidoc(font_style=False) == "Total amount is &#42;due&#42; now x white"
+    assert page.export_as_html(font_style=False) == f"<p>{plain_text}</p>"
+    assert page.export_as("md", font_style=False) == page.export_as_markdown(font_style=False)
+    xml = page.export_as_xml(font_style=False)[0]
+    assert "x_font" not in xml.decode() and ET.fromstring(xml).find(".//{*}strong") is None
+    words = ET.fromstring(xml).findall(".//{*}span[@class='ocrx_word']")
+    assert [word.text for word in words] == plain_text.split()
+    # ... while the font style stays in the predictions
+    assert page.export()["blocks"][0]["lines"][0]["words"][0]["font_style"]["bold"]["value"] is True
+
+    # Documents pass the option to their pages
+    document = elements.Document([page, page])
+    assert "**" not in document.export_as_markdown(font_style=False)
+    assert "<strong>" not in document.export_as_html(font_style=False)
+    assert "**" not in document.export_as_asciidoc(font_style=False)
+    assert all(ET.fromstring(xml).find(".//{*}strong") is None for xml, _ in document.export_as_xml(font_style=False))
+    assert "**Total amount**" in document.export_as("markdown")
+
+    # KIE
+    prediction = elements.Prediction(
+        "Total", 0.9, ((0.1, 0.1), (0.9, 0.2)), 0.9, _ORIENTATION, {"bold": {"value": True, "confidence": 0.9}}
+    )
+    kie_page = _kie_page({CLASS_NAME: [prediction]})
+    assert kie_page.export_as_markdown(font_style=False) == f"**{CLASS_NAME}**\n\n- Total"
+    assert "<li>Total</li>" in kie_page.export_as_html(font_style=False)
+    assert "**" not in kie_page.export_as_asciidoc(font_style=False).split("\n", 1)[1]
+    xml_word = ET.fromstring(kie_page.export_as_xml(font_style=False)[0]).find(".//{*}span[@class='ocrx_word']")
+    assert len(xml_word) == 0 and xml_word.text == "Total"

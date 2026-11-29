@@ -465,29 +465,6 @@ def test_resolve_lines(input_boxes, shape, lines):
     assert doc_builder._resolve_lines(np.asarray(input_boxes), shape) == lines
 
 
-def test_table_geometry_helpers():
-    polys = np.array(
-        [
-            [[0.1, 0.1], [0.4, 0.1], [0.4, 0.3], [0.1, 0.3]],  # axis-aligned quad
-            [[0.5, 0.5], [0.8, 0.6], [0.7, 0.9], [0.45, 0.8]],  # rotated quad
-        ],
-        dtype=np.float32,
-    )
-    points = np.array([[0.2, 0.2], [0.6, 0.7], [0.95, 0.95], [0.05, 0.05]], dtype=np.float32)
-    inside = builder.DocumentBuilder._points_in_polygons(points, polys)
-    assert inside.tolist() == [[True, False], [False, True], [False, False], [False, False]]
-    # empty inputs yield empty masks instead of raising
-    assert builder.DocumentBuilder._points_in_polygons(np.zeros((0, 2)), polys).shape == (0, 2)
-    assert builder.DocumentBuilder._points_in_polygons(points, np.zeros((0, 4, 2))).shape == (4, 0)
-    # flat straight box (xmin, ymin, xmax, ymax) -> (4, 2) polygon
-    poly = builder.DocumentBuilder._as_cell_polygon([0.1, 0.2, 0.5, 0.6])
-    assert poly.shape == (4, 2)
-    assert np.allclose(poly, [[0.1, 0.2], [0.5, 0.2], [0.5, 0.6], [0.1, 0.6]])
-    # (4, 2) polygons pass through unchanged
-    quad = np.array([[0.1, 0.2], [0.5, 0.25], [0.45, 0.6], [0.05, 0.55]], dtype=np.float32)
-    assert np.allclose(builder.DocumentBuilder._as_cell_polygon(quad), quad)
-
-
 def _table_cell(x0, y0, x1, y1, rs, re, cs, ce, score=0.9):
     return {
         "geometry": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
@@ -554,6 +531,48 @@ def test_documentbuilder_tables():
     assert page.tables == [] and page.export()["tables"] == []
     assert sorted(_words(page)) == sorted(_TABLE_WORDS)
 
+
+def _font_style(**values):
+    return {attribute: {"value": value, "confidence": 0.9} for attribute, value in values.items()}
+
+
+def test_documentbuilder_font_styles():
+    doc_builder = builder.DocumentBuilder()
+    names = ("Name", "Age", "caption")
+    styles = [_font_style(bold=True), _font_style(bold=False), _font_style(italic=True)]
+    table = {
+        "cells": [_table_cell(0.10, 0.10, 0.25, 0.20, 0, 0, 0, 0), _table_cell(0.28, 0.10, 0.45, 0.20, 0, 0, 1, 1)],
+        "num_rows": 1,
+        "num_cols": 2,
+    }
+    words = lambda page: [word for block in page.blocks for line in block.lines for word in line.words]  # noqa: E731
+    # Each word keeps its own font style
+    page = doc_builder(*_table_words(*names), font_styles=[styles]).pages[0]
+    assert {word.value: word.font_style for word in words(page)} == dict(zip(names, styles))
+    # The words assigned to a table are removed with their font style
+    page = doc_builder(*_table_words(*names), tables=[[table]], font_styles=[styles]).pages[0]
+    assert [(word.value, word.font_style) for word in words(page)] == [("caption", styles[2])]
+    # Without font styles
+    assert all(word.font_style is None for word in words(doc_builder(*_table_words(*names)).pages[0]))
+
+    # KIE
+    kie_builder = builder.KIEDocumentBuilder()
+    boxes = np.array([[0.1, 0.1, 0.2, 0.2], [0.5, 0.5, 0.6, 0.6]], dtype=np.float32)
+    args = (
+        [np.zeros((100, 100, 3), dtype=np.uint8)],
+        [{"words": boxes}],
+        [{"words": np.array([0.9, 0.8])}],
+        [{"words": [("a", 0.9), ("b", 0.8)]}],
+        [(100, 100)],
+        [{"words": [{"value": 0, "confidence": None}] * 2}],
+    )
+    page = kie_builder(*args, font_styles=[{"words": styles[:2]}]).pages[0]
+    assert {pred.value: pred.font_style for pred in page.predictions["words"]} == {"a": styles[0], "b": styles[1]}
+    assert all(pred.font_style is None for pred in kie_builder(*args).pages[0].predictions["words"])
+
+
+def test_documentbuilder_tables_straight_cells():
+    doc_builder = builder.DocumentBuilder()
     # Straight-mode table predictions store cells as flat (xmin, ymin, xmax, ymax) boxes
     # Regression test: this format used to crash the word-to-cell assignment with an IndexError
     straight = {
@@ -567,24 +586,31 @@ def test_documentbuilder_tables():
     assert len(page.tables) == 1 and page.tables[0].to_grid() == [["Name", "Age"]]
     assert _words(page) == ["caption"]
 
+
+def test_documentbuilder_tables_cell_scores():
+    doc_builder = builder.DocumentBuilder()
     # Each cell keeps the score of the table structure model, next to the recognition confidence of its words
     table = {
         "cells": [
             _table_cell(0.10, 0.10, 0.25, 0.20, 0, 0, 0, 0, score=0.8),
             _table_cell(0.28, 0.10, 0.45, 0.20, 0, 0, 1, 1, score=0.6),
             _table_cell(0.10, 0.22, 0.25, 0.32, 1, 1, 0, 0, score=0.4),  # no word inside this cell
+            _table_cell(0.28, 0.22, 0.45, 0.32, 1, 1, 1, 1, score=0.5),
         ],
         "num_rows": 2,
         "num_cols": 2,
     }
-    page = doc_builder(*_table_words("Name", "Age", confidences=[0.95, 0.85]), tables=[table]).pages[0]
+    page = doc_builder(*_table_words("Name", "Age", "30", confidences=[0.95, 0.85, 0.75]), tables=[table]).pages[0]
     cells = page.tables[0].cells
-    assert [cell.value for cell in cells] == ["Name", "Age", ""]
-    assert [cell.objectness_score for cell in cells] == [0.8, 0.6, 0.4]
-    assert [cell.confidence for cell in cells] == pytest.approx([0.95, 0.85, 0.4])
-    assert page.tables[0].confidence == pytest.approx(0.6)
-    assert [cell["objectness_score"] for cell in page.export()["tables"][0]["cells"]] == [0.8, 0.6, 0.4]
+    assert [cell.value for cell in cells] == ["Name", "Age", "", "30"]
+    assert [cell.objectness_score for cell in cells] == [0.8, 0.6, 0.4, 0.5]
+    assert [cell.confidence for cell in cells] == pytest.approx([0.95, 0.85, 0.4, 0.75])
+    assert page.tables[0].confidence == pytest.approx(0.575)
+    assert [cell["objectness_score"] for cell in page.export()["tables"][0]["cells"]] == [0.8, 0.6, 0.4, 0.5]
 
+
+def test_documentbuilder_tables_multi_word_cells():
+    doc_builder = builder.DocumentBuilder()
     # Multi-word cells are read line by line, left to right
     words = ["world", "hello", "second", "line", "solo"]
     boxes = [
@@ -608,6 +634,9 @@ def test_documentbuilder_tables():
     boxes = [[0.15, 0.15, 0.15, 0.15], [0.16, 0.15, 0.16, 0.15]]
     assert doc_builder(*_word_args(["a", "b"], boxes), tables=[[table]]).pages[0].tables[0].to_grid() == [["a b"]]
 
+
+def test_documentbuilder_tables_word_assignment():
+    doc_builder = builder.DocumentBuilder()
     # A word in the gutter goes to its nearest cell, a word far away from the table stays in the regular blocks
     words = ["left", "right", "outside", "faraway"]
     boxes = [
@@ -626,6 +655,9 @@ def test_documentbuilder_tables():
     assert grid[0][0] == "left" and "outside" in grid[0][1]
     assert _words(page) == ["faraway"]
 
+
+def test_documentbuilder_tables_rotated():
+    doc_builder = builder.DocumentBuilder()
     # Rotated pages keep 4-point polygons for the table and its cells
     cell_boxes = [
         (0.10, 0.10, 0.28, 0.20),
@@ -653,6 +685,24 @@ def test_documentbuilder_tables():
     assert all(len(cell.geometry) == 4 for cell in page.tables[0].cells)
     assert page.tables[0].to_grid() == [["Name", "Age"], ["Alice", "30"]]
     # The export is still JSON-serializable
+    json.dumps(page.export())
+
+
+def test_documentbuilder_tables_assigned_words():
+    # The OCR predictor assigns the words of a table to its cells (in reading order): the builder uses them as is
+    cells = [
+        {**_table_cell(0.10, 0.10, 0.25, 0.20, 0, 0, 0, 0), "words": [1, 0]},
+        {**_table_cell(0.28, 0.10, 0.45, 0.20, 0, 0, 1, 1), "words": []},
+        # a cell made from the words of the table: not scored by the table model
+        {**_table_cell(0.10, 0.22, 0.45, 0.32, 1, 1, 0, 1, score=None), "words": [2]},
+    ]
+    words = ["world", "hello", "total", "caption"]
+    boxes = [[0.15, 0.12, 0.2, 0.14], [0.11, 0.12, 0.14, 0.14], [0.6, 0.6, 0.7, 0.7], [0.3, 0.9, 0.4, 0.95]]
+    page = builder.DocumentBuilder()(*_word_args(words, boxes), tables=[[{"cells": cells}]]).pages[0]
+    assert page.tables[0].to_grid() == [["hello world", ""], ["total", ""]]
+    assert [cell.objectness_score for cell in page.tables[0].cells] == [0.9, 0.9, None]
+    assert page.tables[0].confidence == pytest.approx(0.9)
+    assert _words(page) == ["caption"]
     json.dumps(page.export())
 
 
@@ -811,3 +861,49 @@ def test_documentbuilder_rotated_pages():
     page = builder.DocumentBuilder()(*_word_args(["r0", "r1", "r2", "flat"], polys)).pages[0]
     assert sorted(_words(page)) == ["flat", "r0", "r1", "r2"]
     json.dumps(page.export())
+
+
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
+def test_documentbuilder_formulas(assume_straight_pages):
+    doc_builder = builder.DocumentBuilder()
+    boxes = np.array([[0.1, 0.1, 0.4, 0.15], [0.1, 0.6, 0.4, 0.65]], dtype=np.float32)
+    if not assume_straight_pages:
+        boxes = np.stack([boxes[:, [0, 1]], boxes[:, [2, 1]], boxes[:, [2, 3]], boxes[:, [0, 3]]], axis=1)
+    formulas = [
+        [
+            {"geometry": np.array([0.2, 0.3, 0.8, 0.4]), "value": "x ^ 2", "confidence": 0.7, "score": 0.9},
+            {"geometry": np.array([0.2, 0.45, 0.8, 0.5]), "value": "", "confidence": 0.0, "score": 0.5},  # empty
+            {
+                "geometry": np.array([[0.2, 0.5], [0.8, 0.5], [0.8, 0.55], [0.2, 0.55]]),
+                "value": "y",
+                "confidence": 0.6,
+                "score": None,
+            },
+        ]
+    ]
+    out = doc_builder(
+        [np.zeros((100, 100, 3))],
+        [boxes],
+        [np.ones(2)],
+        [[("hello", 0.9), ("world", 0.9)]],
+        [(100, 100)],
+        [[{"value": 0, "confidence": None}] * 2],
+        formulas=formulas,
+    )
+    page = out.pages[0]
+    # The empty formula is left out, the words are kept in the blocks
+    assert [formula.value for formula in page.formulas] == ["x ^ 2", "y"]
+    assert len([word for block in page.blocks for line in block.lines for word in line.words]) == 2
+    first, second = page.formulas
+    assert first.confidence == 0.7 and first.objectness_score == 0.9 and second.objectness_score is None
+    # The geometries follow the format of the word boxes
+    if assume_straight_pages:
+        assert first.geometry == ((0.2, 0.3), (0.8, 0.4)) and len(second.geometry) == 2
+    else:
+        assert np.asarray(first.geometry).shape == (4, 2)
+        np.testing.assert_allclose(second.geometry, formulas[0][2]["geometry"])
+    # Without formulas
+    out = doc_builder(
+        [np.zeros((100, 100, 3))], [boxes], [np.ones(2)], [[("a", 0.9), ("b", 0.9)]], [(100, 100)], [[{}] * 2]
+    )
+    assert out.pages[0].formulas == []

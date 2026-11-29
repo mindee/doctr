@@ -6,7 +6,18 @@
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
-from app.schemas import LayoutElementOut, OCRBlock, OCRIn, OCRLine, OCROut, OCRPage, OCRWord, TableCellOut, TableOut
+from app.schemas import (
+    FormulaOut,
+    LayoutElementOut,
+    OCRBlock,
+    OCRIn,
+    OCRLine,
+    OCROut,
+    OCRPage,
+    OCRWord,
+    TableCellOut,
+    TableOut,
+)
 from app.utils import get_documents, resolve_geometry
 from app.vision import init_predictor
 
@@ -63,6 +74,15 @@ async def perform_ocr(request: OCRIn = Depends(), files: list[UploadFile] = [Fil
                 )
                 for table in page.tables
             ],
+            formulas=[
+                FormulaOut(
+                    value=formula.value,
+                    geometry=resolve_geometry(formula.geometry),
+                    confidence=round(formula.confidence, 2),
+                    objectness_score=(None if formula.objectness_score is None else round(formula.objectness_score, 2)),
+                )
+                for formula in page.formulas
+            ],
             items=[
                 OCRPage(
                     blocks=[
@@ -80,6 +100,7 @@ async def perform_ocr(request: OCRIn = Depends(), files: list[UploadFile] = [Fil
                                             objectness_score=round(word.objectness_score, 2),
                                             confidence=round(word.confidence, 2),
                                             crop_orientation=word.crop_orientation,
+                                            font_style=word.font_style,
                                         )
                                         for word in line.words
                                     ],

@@ -14,6 +14,22 @@ Read documents into pages, represent the predictions as a tree of elements, and 
    .. automethod:: from_pdf
    .. automethod:: from_images
    .. automethod:: from_url
+   .. automethod:: from_files
+
+.. autoclass:: PageSource
+
+   .. automethod:: iter_batches
+   .. automethod:: close
+
+.. autoclass:: PDFSource
+
+.. autoclass:: ImageSource
+
+.. autoclass:: ConcatSource
+
+   .. automethod:: locate
+
+.. autoclass:: PageDecodeError
 
 .. autofunction:: read_pdf
 
@@ -77,7 +93,7 @@ The elements returned by the predictors, from the largest to the smallest. See
 .. autoclass:: Artefact
 ```
 
-### Layout and tables
+### Layout, tables and formulas
 
 ```{eval-rst}
 .. autoclass:: LayoutElement
@@ -89,6 +105,8 @@ The elements returned by the predictors, from the largest to the smallest. See
 
 .. autoclass:: TableCell
    :members: row_span, col_span
+
+.. autoclass:: Formula
 ```
 
 ### Key information extraction

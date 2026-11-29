@@ -63,11 +63,11 @@ crops are then extracted along the rotated box).
 | {class}`~doctr.datasets.IC03` | 246 / 249 | 1,156 / 1,107 | Scene text |
 | {class}`~doctr.datasets.IC13` | 229 / 233 | 849 / 1,095 | Scene text, manual download |
 | {class}`~doctr.datasets.IMGUR5K` | 7,149 / 796 | 207,901 / 22,672 | Handwritten, manual download |
-| {class}`~doctr.datasets.MJSynth` | — | 7,581,382 / 1,337,891 | Synthetic words, manual download |
-| {class}`~doctr.datasets.IIITHWS` | — | 7,141,797 / 793,533 | Handwritten words, manual download |
+| {class}`~doctr.datasets.MJSynth` | - | 7,581,382 / 1,337,891 | Synthetic words, manual download |
+| {class}`~doctr.datasets.IIITHWS` | - | 7,141,797 / 793,533 | Handwritten words, manual download |
 | {class}`~doctr.datasets.WILDRECEIPT` | 1,268 / 472 | 49,377 / 19,598 | Receipts, manual download |
 | {class}`~doctr.datasets.COCOTEXT` | 13,880 / 3,261 | 59,130 / 13,258 | Natural images, legible text only, manual download |
-| {class}`~doctr.datasets.DocArtefacts` | 2,700 / 300 | — | Object detection: QR codes, bar codes, logos, photos |
+| {class}`~doctr.datasets.DocArtefacts` | 2,700 / 300 | - | Object detection: QR codes, bar codes, logos, photos |
 
 Datasets marked *manual download* must be fetched from their authors' website first: pass the paths of the
 extracted files to the constructor (see the [API reference](../api/datasets.md)).
@@ -98,10 +98,12 @@ Load annotated data stored in the [training format](train.md) of each task:
 | --- | --- | --- |
 | {class}`~doctr.datasets.DetectionDataset` | Text detection | `images/` + `labels.json` with polygons (optionally per class) |
 | {class}`~doctr.datasets.RecognitionDataset` | Text recognition | word images + `labels.json` mapping each image to its text |
+| {class}`~doctr.datasets.RecognitionDataset` | Formula recognition | formula images + `labels.json` mapping each image to its LaTeX source |
 | {class}`~doctr.datasets.OCRDataset` | End-to-end OCR | `images/` + `labels.json` with boxes and transcriptions |
 | {class}`~doctr.datasets.LayoutDataset` | Layout analysis | `images/` + `labels.json` with polygons and classes |
 | {class}`~doctr.datasets.TableStructureDataset` | Table structure | `images/` + `labels.json` with cells and their logical coordinates |
 | {class}`~doctr.datasets.OrientationDataset` | Orientation classification | a folder of upright images |
+| {class}`~doctr.datasets.FontStyleDataset` | Font style classification | word images + `labels.json` mapping each image to its style attributes |
 
 ```python
 from doctr.datasets import DetectionDataset, OCRDataset, RecognitionDataset

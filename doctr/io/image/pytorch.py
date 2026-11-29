@@ -74,19 +74,24 @@ def tensor_from_numpy(npy_img: np.ndarray, dtype: torch.dtype = torch.float32) -
     """Read an image file as a PyTorch tensor
 
     Args:
-        npy_img: image encoded as a numpy array of shape (H, W, C) in np.uint8
+        npy_img: image encoded as a numpy array of shape (H, W) or (H, W, C) in np.uint8
         dtype: the desired data type of the output tensor. If it is float-related, values will be divided by 255.
 
     Returns:
-        same image as a tensor of shape (C, H, W)
+        same image as a tensor of shape (C, H, W), with C = 1 for a grayscale image
     """
     if dtype not in (torch.uint8, torch.float16, torch.float32):
         raise ValueError("insupported value for dtype")
 
+    # torch.from_numpy requires a writable buffer without negative strides (e.g. a flipped or rotated view)
+    if not npy_img.flags.writeable or any(stride < 0 for stride in npy_img.strides):
+        npy_img = npy_img.copy()
+
     if dtype == torch.float32:
         img = to_tensor(npy_img)
     else:
-        img = torch.from_numpy(npy_img)
+        # A grayscale image gets a channel axis, like `to_tensor` gives it for float32
+        img = torch.from_numpy(npy_img[..., None] if npy_img.ndim == 2 else npy_img)
         # put it from HWC to CHW format
         img = img.permute((2, 0, 1)).contiguous()
         if dtype == torch.float16:

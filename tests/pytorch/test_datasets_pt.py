@@ -1,5 +1,6 @@
 import json
 import os
+from contextlib import contextmanager
 from shutil import move
 
 import numpy as np
@@ -12,6 +13,16 @@ from doctr import datasets
 from doctr.datasets.generator import base
 from doctr.file_utils import CLASS_NAME
 from doctr.transforms import Resize, SampleCompose
+
+
+@contextmanager
+def _moved_away(path):
+    # Remove a file of a session-wide fixture folder for the duration of a check, and restore it even if the check fails
+    move(path, f"{path}.tmp")
+    try:
+        yield
+    finally:
+        move(f"{path}.tmp", path)
 
 
 def _validate_dataset(ds, input_size, batch_size=2, class_indices=False, is_polygons=False):
@@ -139,6 +150,72 @@ def test_rotation_dataset(mock_image_folder):
     assert isinstance(targets, list) and all(isinstance(elt, np.ndarray) for elt in targets)
 
 
+def test_font_style_dataset(mock_image_folder, tmpdir_factory):
+    input_size = (64, 256)
+    style = {
+        "text": "jedi",
+        "bold": True,
+        "italic": False,
+        "underline": "double",
+        "strikethrough": False,
+        "color": "red",
+        "highlight": None,
+        "category": "SERIF",
+        "family": "Lora",
+    }
+    labels = {f"mock_image_file_{idx}.jpeg": style for idx in range(5)}
+    label_file = tmpdir_factory.mktemp("labels").join("labels.json")
+    with open(label_file, "w") as f:
+        json.dump(labels, f)
+
+    ds = datasets.FontStyleDataset(
+        img_folder=mock_image_folder, labels_path=str(label_file), img_transforms=Resize(input_size)
+    )
+    assert len(ds) == 5
+    img, target = ds[0].image, ds[0].target
+    assert isinstance(img, torch.Tensor) and img.shape[-2:] == input_size
+    attributes = datasets.FONT_STYLE_ATTRIBUTES
+    # handwritten (False) is derived from the font category when the label has no "handwritten" key
+    expected = [1, 0, 2, 0, attributes["color"].index("red"), 0, 0, 1, attributes["family"].index("Lora")]
+    assert isinstance(target, np.ndarray) and target.dtype == np.int64 and target.tolist() == expected
+    # The resize with padding leaves the class targets unchanged
+    ds_pad = datasets.FontStyleDataset(
+        img_folder=mock_image_folder,
+        labels_path=str(label_file),
+        img_transforms=Resize(input_size, preserve_aspect_ratio=True, symmetric_pad=True),
+    )
+    assert ds_pad[0].target.tolist() == expected
+
+    loader = DataLoader(ds, batch_size=2, collate_fn=ds.collate_fn)
+    images, targets = next(iter(loader))
+    assert isinstance(images, torch.Tensor) and images.shape == (2, 3, *input_size)
+    assert np.stack(targets).shape == (2, len(attributes))
+
+    # Merge
+    ds.merge_dataset(ds_pad)
+    assert len(ds) == 10 and ds[9].target.tolist() == expected
+
+    # handwritten: derived from a handwriting font category, or given explicitly
+    handwritten_idx = list(attributes).index("handwritten")
+    assert datasets.encode_font_style({**style, "category": "HANDWRITING"})[handwritten_idx] == 1
+    assert datasets.encode_font_style({**style, "handwritten": True})[handwritten_idx] == 1
+    with pytest.raises(KeyError):
+        datasets.encode_font_style({k: v for k, v in style.items() if k != "category"})
+
+    # Invalid labels
+    for invalid in ({**style, "family": "Comic Sans"}, {k: v for k, v in style.items() if k != "bold"}):
+        bad_file = tmpdir_factory.mktemp("labels").join("labels.json")
+        with open(bad_file, "w") as f:
+            json.dump({"mock_image_file_0.jpeg": invalid}, f)
+        with pytest.raises(ValueError):
+            datasets.FontStyleDataset(img_folder=mock_image_folder, labels_path=str(bad_file))
+    missing_file = tmpdir_factory.mktemp("labels").join("labels.json")
+    with open(missing_file, "w") as f:
+        json.dump({"missing.jpeg": style}, f)
+    with pytest.raises(FileNotFoundError):
+        datasets.FontStyleDataset(img_folder=mock_image_folder, labels_path=str(missing_file))
+
+
 def test_detection_dataset(mock_image_folder, mock_detection_label):
     input_size = (1024, 1024)
 
@@ -179,10 +256,8 @@ def test_detection_dataset(mock_image_folder, mock_detection_label):
 
     # File existence check
     img_name, _ = ds.data[0]
-    move(os.path.join(ds.root, img_name), os.path.join(ds.root, "tmp_file"))
-    with pytest.raises(FileNotFoundError):
+    with _moved_away(os.path.join(ds.root, img_name)), pytest.raises(FileNotFoundError):
         datasets.DetectionDataset(mock_image_folder, mock_detection_label)
-    move(os.path.join(ds.root, "tmp_file"), os.path.join(ds.root, img_name))
 
 
 @pytest.mark.parametrize(
@@ -236,74 +311,53 @@ def test_layout_dataset(mock_image_folder, mock_layout_label, use_polygons):
         assert set(target.keys()) == expected_classes
         assert all(isinstance(v, np.ndarray) for v in target.values())
 
-    # File existence check
-    img_name, _ = ds.data[0]
-    move(os.path.join(ds.root, img_name), os.path.join(ds.root, "tmp_file"))
-    with pytest.raises(FileNotFoundError):
-        datasets.LayoutDataset(
-            img_folder=mock_image_folder,
-            label_path=mock_layout_label,
-        )
-    move(os.path.join(ds.root, "tmp_file"), os.path.join(ds.root, img_name))
 
-    with pytest.raises(FileNotFoundError):
-        datasets.LayoutDataset(
-            img_folder=mock_image_folder,
-            label_path="/tmp/does_not_exist.json",
-        )
+def _broken_layout_labels(label_path, tmp_path, first_label):
+    # Copy of the labels with the first entry replaced: the session-wide fixtures are never modified
+    with open(label_path) as f:
+        labels = json.load(f)
+    labels[next(iter(labels))] = first_label
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps(labels))
+    return str(path)
 
-    with open(mock_layout_label) as f:
-        original_labels = json.load(f)
-    first_key = next(iter(original_labels))
 
-    test_cases = [
-        (
-            {"classes": ["Text"]},
-            KeyError,
-            "missing 'polygons'",
-        ),
-        (
-            {"polygons": [[[0, 0], [1, 0], [1, 1], [0, 1]]]},
-            KeyError,
-            "missing 'classes'",
-        ),
-        (
-            {
-                "polygons": [
-                    [[0, 0], [1, 0], [1, 1], [0, 1]],
-                    [[0, 0], [1, 0], [1, 1], [0, 1]],
-                ],
-                "classes": ["Text"],
-            },
+@pytest.mark.parametrize(
+    "first_label, exc_type, match",
+    [
+        [{"classes": ["Text"]}, KeyError, "missing 'polygons'"],
+        [{"polygons": [[[0, 0], [1, 0], [1, 1], [0, 1]]]}, KeyError, "missing 'classes'"],
+        [
+            {"polygons": [[[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [1, 0], [1, 1], [0, 1]]], "classes": ["Text"]},
             ValueError,
             "number of polygons",
-        ),
-        (
-            {
-                "polygons": [[[0, 0], [1, 0], [1, 1]]],  # only 3 points
-                "classes": ["Text"],
-            },
+        ],
+        # Only 3 points
+        [
+            {"polygons": [[[0, 0], [1, 0], [1, 1]]], "classes": ["Text"]},
             ValueError,
             "polygons are expected to have shape",
-        ),
-    ]
+        ],
+    ],
+)
+def test_layout_dataset_invalid_labels(mock_image_folder, mock_layout_label, tmp_path, first_label, exc_type, match):
+    label_path = _broken_layout_labels(mock_layout_label, tmp_path, first_label)
+    with pytest.raises(exc_type, match=match):
+        datasets.LayoutDataset(img_folder=mock_image_folder, label_path=label_path)
 
-    for sample, exc_type, match in test_cases:
-        broken_labels = dict(original_labels)
-        broken_labels[first_key] = sample
 
-        with open(mock_layout_label, "w") as f:
-            json.dump(broken_labels, f)
-
-        with pytest.raises(exc_type, match=match):
-            datasets.LayoutDataset(
-                img_folder=mock_image_folder,
-                label_path=mock_layout_label,
-            )
-
-    # Restore original labels
-    with open(mock_layout_label, "w") as f:
-        json.dump(original_labels, f)
+def test_layout_dataset_missing_files(mock_image_folder, mock_layout_label, tmp_path):
+    # A labeled image that is not in the folder
+    with open(mock_layout_label) as f:
+        labels = json.load(f)
+    labels["missing_image.jpeg"] = next(iter(labels.values()))
+    label_path = tmp_path / "labels.json"
+    label_path.write_text(json.dumps(labels))
+    with pytest.raises(FileNotFoundError):
+        datasets.LayoutDataset(img_folder=mock_image_folder, label_path=str(label_path))
+    # A missing label file
+    with pytest.raises(FileNotFoundError):
+        datasets.LayoutDataset(img_folder=mock_image_folder, label_path=str(tmp_path / "does_not_exist.json"))
 
 
 @pytest.mark.parametrize("use_polygons", [False, True])
@@ -344,10 +398,8 @@ def test_table_dataset(mock_image_folder, mock_table_label, use_polygons):
 
     # File existence check
     img_name, _ = ds.data[0]
-    move(os.path.join(mock_image_folder, img_name), os.path.join(mock_image_folder, "tmp_file"))
-    with pytest.raises(FileNotFoundError):
+    with _moved_away(os.path.join(mock_image_folder, img_name)), pytest.raises(FileNotFoundError):
         datasets.TableStructureDataset(mock_image_folder, mock_table_label)
-    move(os.path.join(mock_image_folder, "tmp_file"), os.path.join(mock_image_folder, img_name))
 
 
 def test_recognition_dataset(mock_image_folder, mock_recognition_label, monkeypatch):
@@ -372,10 +424,8 @@ def test_recognition_dataset(mock_image_folder, mock_recognition_label, monkeypa
 
     # File existence check
     img_name, _ = ds.data[0]
-    move(os.path.join(ds.root, img_name), os.path.join(ds.root, "tmp_file"))
-    with pytest.raises(FileNotFoundError):
+    with _moved_away(os.path.join(ds.root, img_name)), pytest.raises(FileNotFoundError):
         datasets.RecognitionDataset(mock_image_folder, mock_recognition_label)
-    move(os.path.join(ds.root, "tmp_file"), os.path.join(ds.root, img_name))
 
     # Merge datasets with a relative image folder
     monkeypatch.chdir(os.path.dirname(mock_image_folder))
@@ -416,10 +466,8 @@ def test_ocrdataset(mock_ocrdataset, use_polygons):
 
     # File existence check
     img_name, _ = ds.data[0]
-    move(os.path.join(ds.root, img_name), os.path.join(ds.root, "tmp_file"))
-    with pytest.raises(FileNotFoundError):
+    with _moved_away(os.path.join(ds.root, img_name)), pytest.raises(FileNotFoundError):
         datasets.OCRDataset(*mock_ocrdataset)
-    move(os.path.join(ds.root, "tmp_file"), os.path.join(ds.root, img_name))
 
 
 def test_charactergenerator():
@@ -510,6 +558,11 @@ def test_wordgenerator(monkeypatch):
     sample = ds[0]
     assert isinstance(sample.image, torch.Tensor)
     assert len(sample.target) == 4
+
+    # An empty word can not be drawn, so the word length range is checked upfront
+    for min_chars, max_chars in ((0, 3), (-1, 3), (4, 2)):
+        with pytest.raises(ValueError, match="expected 1 <= min_chars <= max_chars"):
+            datasets.WordGenerator(vocab="ab", min_chars=min_chars, max_chars=max_chars, num_samples=4)
 
 
 @pytest.mark.parametrize("rotate", [True, False])

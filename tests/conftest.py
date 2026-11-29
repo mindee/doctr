@@ -1,4 +1,6 @@
+import importlib
 import json
+import os
 import shutil
 import tempfile
 from io import BytesIO
@@ -8,11 +10,48 @@ import numpy as np
 import pytest
 import requests
 import scipy.io as sio
+import torch
 from PIL import Image
 
 from doctr.datasets.generator.base import synthesize_text_img
-from doctr.io import reader
+from doctr.io import read_img_as_numpy
 from doctr.utils import geometry
+
+
+def pytest_configure(config):
+    # With pytest-xdist (`-n`), every worker would start one PyTorch / OpenCV thread per core: the workers then compete
+    # for the cores, and CPU-bound tests (e.g. autoregressive decoding) run 100x slower. Share the cores between them.
+    num_workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 0))
+    if num_workers > 1:
+        num_threads = max(1, (os.cpu_count() or 1) // num_workers)
+        torch.set_num_threads(num_threads)
+        cv2.setNumThreads(num_threads)
+
+
+@pytest.fixture(autouse=True)
+def _release_gpu_memory():
+    yield
+    # With pytest-xdist, the workers share the GPU: give back the memory cached by a test, so that the others can use it
+    if int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 0)) > 1 and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+@pytest.fixture
+def eager_export_loops(monkeypatch):
+    """Run the models as traced by `torch.export`, with their `torch.while_loop` decoding run as a Python loop: the
+    eager equivalent of the exported loops, whose bodies `torch.export` traces without running them (no coverage).
+    Returns the number of iterations run so far"""
+    iterations = [0]
+
+    def while_loop(cond_fn, body_fn, carried_inputs):
+        while cond_fn(*carried_inputs):
+            carried_inputs = tuple(body_fn(*carried_inputs))
+            iterations[0] += 1
+        return carried_inputs
+
+    monkeypatch.setattr(importlib.import_module("torch._higher_order_ops.while_loop"), "while_loop", while_loop)
+    monkeypatch.setattr(torch.compiler, "is_exporting", lambda: True)
+    return iterations
 
 
 @pytest.fixture(scope="session")
@@ -65,6 +104,19 @@ def mock_table_image(tmpdir_factory):
 
 
 @pytest.fixture(scope="session")
+def mock_formula_image(tmpdir_factory):
+    # A printed formula of UniMER-Test, with the white margins of a layout region:
+    # J ( u , y ) = \int _ { 0 } ^ { 1 } \frac { | u | ^ { 2 } } { 2 } \, d x + \Psi ( y )
+    url = "https://github.com/mindee/doctr/releases/download/v1.1.0/formula_recognition_example.png"
+    file = BytesIO(requests.get(url).content)
+    folder = tmpdir_factory.mktemp("data")
+    fn = str(folder.join("mock_formula.png"))
+    with open(fn, "wb") as f:
+        f.write(file.getbuffer())
+    return fn
+
+
+@pytest.fixture(scope="session")
 def mock_figure_page(mock_image_stream, tmpdir_factory):
     # A heading, two paragraphs and a captioned photograph in between
     page = Image.new("RGB", (1240, 1754), (255, 255, 255))
@@ -85,7 +137,7 @@ def mock_figure_page(mock_image_stream, tmpdir_factory):
 
 @pytest.fixture(scope="session")
 def mock_tilted_payslip(mock_payslip, tmpdir_factory):
-    image = reader.read_img_as_numpy(mock_payslip)
+    image = read_img_as_numpy(mock_payslip)
     image = geometry.rotate_image(image, 30, expand=True)
     tmp_path = str(tmpdir_factory.mktemp("data").join("mock_tilted_payslip.jpg"))
     cv2.imwrite(tmp_path, image)

@@ -12,12 +12,16 @@ from doctr.transforms import (
     GaussianBlur,
     GaussianNoise,
     ImageTorchvisionTransform,
+    JPEGCompression,
     OneOf,
     RandomApply,
+    RandomColorCast,
     RandomCrop,
     RandomGlare,
     RandomHorizontalFlip,
     RandomLighting,
+    RandomLowResolution,
+    RandomPad,
     RandomPerspective,
     RandomResize,
     RandomRotate,
@@ -30,180 +34,111 @@ from doctr.transforms.functional.base import create_shadow_mask
 from doctr.utils import Sample
 
 
-def test_resize():
-    output_size = (32, 32)
-    transfo = Resize(output_size)
-    input_t = Sample(image=torch.ones((3, 64, 64), dtype=torch.float32))
-    out = transfo(input_t).image
+def _ones(h, w, dtype=torch.float32):
+    return torch.ones((3, h, w), dtype=dtype)
 
+
+_BOXES = np.array([[0.1, 0.1, 0.3, 0.4], [0.2, 0.2, 0.8, 0.8]])
+_POLYGONS = np.array([
+    [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
+    [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]],
+])
+
+
+def test_resize():
+    transfo = Resize((32, 32))
+    out = transfo(Sample(image=_ones(64, 64))).image
     assert torch.all(out == 1)
-    assert out.shape[-2:] == output_size
+    assert out.shape[-2:] == (32, 32)
     assert repr(transfo) == "Resize(output_size=(32, 32), interpolation='bilinear')"
 
-    # Test return_padding_mask without aspect ratio
-    transfo = Resize(output_size, return_padding_mask=True)
-    data = transfo(input_t)
+    # A plain (stretching) resize adds no padding: every pixel is valid image content
+    data = Resize((32, 32), return_padding_mask=True)(Sample(image=_ones(64, 64)))
+    assert isinstance(data, Sample)
+    assert data.image.shape[-2:] == (32, 32)
+    assert data.mask.shape == (32, 32) and data.mask.dtype == torch.bool
+    assert torch.all(data.mask)
+
+
+@pytest.mark.parametrize(
+    "symmetric_pad, content_rows",
+    [
+        # The (32, 64) image is scaled to (16, 32), then padded at the bottom...
+        [False, slice(0, 16)],
+        # ... or on both sides (8 rows each)
+        [True, slice(8, 24)],
+    ],
+)
+def test_resize_preserve_aspect_ratio(symmetric_pad, content_rows):
+    transfo = Resize((32, 32), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad, return_padding_mask=True)
+    data = transfo(Sample(image=_ones(32, 64)))
     out, mask = data.image, data.mask
-    assert out.shape[-2:] == output_size
-    assert mask.shape == output_size
-    assert mask.dtype == torch.bool
-    # No padding was added: every pixel is valid image content
-    assert torch.all(mask)
 
-    # Test with preserve_aspect_ratio
-    output_size = (32, 32)
-    input_t = Sample(image=torch.ones((3, 32, 64), dtype=torch.float32))
+    assert out.shape[-2:] == (32, 32)
+    assert torch.all(out[:, content_rows] == 1)
+    assert torch.all(out[:, -1] == 0)
+    assert torch.all(out[:, 0] == (0 if symmetric_pad else 1))
+    # Image content is marked as valid (True), padding is masked out (False)
+    assert mask.shape == (32, 32) and mask.dtype == torch.bool
+    expected_mask = torch.zeros((32, 32), dtype=torch.bool)
+    expected_mask[content_rows] = True
+    assert torch.equal(mask, expected_mask)
 
-    # Asymmetric padding
-    transfo = Resize(output_size, preserve_aspect_ratio=True)
-    out = transfo(input_t).image
-    assert out.shape[-2:] == output_size
-    assert not torch.all(out == 1)
-    assert torch.all(out[:, -1] == 0) and torch.all(out[:, 0] == 1)
 
-    # Asymmetric padding mask: the (32, 64) image is scaled to (16, 32) and padded at the bottom
-    transfo = Resize(output_size, preserve_aspect_ratio=True, return_padding_mask=True)
-    data = transfo(input_t)
-    out, mask = data.image, data.mask
-    assert mask.shape == output_size
-    assert mask.dtype == torch.bool
-    assert torch.all(mask[:16])  # image content is marked as valid (True)
-    assert not mask[16:].any()  # bottom padding is masked out (False)
-
-    # Symmetric padding
+def test_resize_repr_and_shapes():
     transfo = Resize(32, preserve_aspect_ratio=True, symmetric_pad=True)
-    out = transfo(input_t).image
-    assert out.shape[-2:] == output_size
-    assert torch.all(out[:, 0] == 0) and torch.all(out[:, -1] == 0)
-
-    # Symmetric padding mask: the (32, 64) image is scaled to (16, 32) and padded top & bottom (8 rows each)
-    transfo = Resize(32, preserve_aspect_ratio=True, symmetric_pad=True, return_padding_mask=True)
-    data = transfo(input_t)
-    out, mask = data.image, data.mask
-    assert mask.shape == output_size
-    assert mask.dtype == torch.bool
-    assert torch.all(mask[8:24])  # centered image content is marked as valid (True)
-    assert not mask[:8].any() and not mask[24:].any()  # symmetric padding is masked out (False)
-
     expected = "Resize(output_size=(32, 32), interpolation='bilinear', preserve_aspect_ratio=True, symmetric_pad=True)"
     assert repr(transfo) == expected
-
-    # Test with inverse resize
-    input_t = Sample(image=torch.ones((3, 64, 32), dtype=torch.float32))
-    transfo = Resize(32, preserve_aspect_ratio=True, symmetric_pad=True)
-    out = transfo(input_t).image
-    assert out.shape[-2:] == (32, 32)
-
-    # Test resize with same ratio
+    # Portrait input
+    assert transfo(Sample(image=_ones(64, 32))).image.shape[-2:] == (32, 32)
+    # Input with the same aspect ratio as the output
     transfo = Resize((32, 128), preserve_aspect_ratio=True)
-    out = transfo(Sample(image=torch.ones((3, 16, 64), dtype=torch.float32))).image
-    assert out.shape[-2:] == (32, 128)
+    assert transfo(Sample(image=_ones(16, 64))).image.shape[-2:] == (32, 128)
+    # The data type is kept
+    assert transfo(Sample(image=_ones(64, 64, dtype=torch.float16))).image.dtype == torch.float16
 
-    # Test with fp16 input
-    transfo = Resize((32, 128), preserve_aspect_ratio=True)
-    input_t = Sample(image=torch.ones((3, 64, 64), dtype=torch.float16))
-    out = transfo(input_t).image
-    assert out.dtype == torch.float16
 
-    padding = [True, False]
-    for symmetric_pad in padding:
-        # Test with target boxes
-        target_boxes = np.array([[0.1, 0.1, 0.3, 0.4], [0.2, 0.2, 0.8, 0.8]])
-        transfo = Resize((64, 64), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad, return_padding_mask=True)
-        input_t = Sample(image=torch.ones((3, 32, 64), dtype=torch.float32), target=target_boxes)
-        data = transfo(input_t)
-        out, mask, new_target = data.image, data.mask, data.target
+@pytest.mark.parametrize("symmetric_pad", [True, False])
+@pytest.mark.parametrize("target", [_BOXES, _POLYGONS], ids=["boxes", "polygons"])
+@pytest.mark.parametrize("input_mask", [None, torch.zeros((32, 64), dtype=torch.bool)], ids=["no_mask", "mask"])
+def test_resize_targets(symmetric_pad, target, input_mask):
+    transfo = Resize((64, 64), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad, return_padding_mask=True)
+    data = transfo(Sample(image=_ones(32, 64), mask=input_mask, target=target))
 
-        assert out.shape[-2:] == (64, 64)
-        assert new_target.shape == target_boxes.shape
-        assert np.all((0 <= new_target) & (new_target <= 1))
-        assert mask.shape == (64, 64)
-        assert mask.dtype == torch.bool
+    assert data.image.shape[-2:] == (64, 64)
+    assert data.target.shape == target.shape
+    assert np.all((0 <= data.target) & (data.target <= 1))
+    assert data.mask.shape == (64, 64) and data.mask.dtype == torch.bool
 
-        # Test with target polygons
-        target_boxes = np.array([
-            [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
-            [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]],
-        ])
-        transfo = Resize((64, 64), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad, return_padding_mask=True)
-        input_t = Sample(image=torch.ones((3, 32, 64), dtype=torch.float32), target=target_boxes)
-        data = transfo(input_t)
-        out, mask, new_target = data.image, data.mask, data.target
 
-        assert out.shape[-2:] == (64, 64)
-        assert new_target.shape == target_boxes.shape
-        assert np.all((0 <= new_target) & (new_target <= 1))
-        assert mask.shape == (64, 64)
-        assert mask.dtype == torch.bool
-
-        # Test with included mask in input sample
-        input_t = Sample(
-            image=torch.ones((3, 32, 64), dtype=torch.float32),
-            mask=torch.zeros((32, 64), dtype=torch.bool),
-            target=target_boxes,
-        )
-        data = transfo(input_t)
-        out, mask, new_target = data.image, data.mask, data.target
-
-        assert out.shape[-2:] == (64, 64)
-        assert new_target.shape == target_boxes.shape
-        assert np.all((0 <= new_target) & (new_target <= 1))
-        assert mask.shape == (64, 64)
-        assert mask.dtype == torch.bool
-
-    # Test with invalid target shape
-    input_t = torch.ones((3, 32, 64), dtype=torch.float32)
-    target = np.ones((2, 5))  # Invalid shape
-
-    transfo = Resize((64, 64), preserve_aspect_ratio=True)
-    with pytest.raises(AssertionError):
-        transfo(Sample(image=input_t, target=target))
-
-    # Test dict targets
-    target_dict = {
+def test_resize_dict_targets():
+    target = {
         "boxes": np.array([[0.1, 0.1, 0.9, 0.9]], dtype=np.float32),
         "polygons": np.array([[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]], dtype=np.float32),
     }
-    transfo = Resize(
-        (64, 64),
-        preserve_aspect_ratio=True,
-        symmetric_pad=True,
-    )
-    new_target = transfo(Sample(image=input_t, target=target_dict)).target
+    new_target = Resize((64, 64), preserve_aspect_ratio=True, symmetric_pad=True)(
+        Sample(image=_ones(32, 64), target=target)
+    ).target
     assert isinstance(new_target, dict)
     assert set(new_target.keys()) == {"boxes", "polygons"}
     assert new_target["boxes"].shape == (1, 4)
     assert new_target["polygons"].shape == (1, 4, 2)
 
-    # Test return type combinations
-    transfo = Resize((32, 32))
-    out = transfo(Sample(image=input_t)).image
-    assert isinstance(out, torch.Tensor)
 
-    transfo = Resize((32, 32), return_padding_mask=True)
-    out = transfo(Sample(image=input_t))
+def test_resize_invalid_target():
+    with pytest.raises(AssertionError):
+        Resize((64, 64), preserve_aspect_ratio=True)(Sample(image=_ones(32, 64), target=np.ones((2, 5))))
+
+
+@pytest.mark.parametrize("return_padding_mask", [True, False])
+def test_resize_returns_sample(return_padding_mask):
+    transfo = Resize((32, 32), preserve_aspect_ratio=True, return_padding_mask=return_padding_mask)
+    out = transfo(Sample(image=_ones(32, 64), target=_POLYGONS))
     assert isinstance(out, Sample)
-    assert hasattr(out, "image") and hasattr(out, "mask")
     assert out.image.shape[-2:] == (32, 32)
-    assert out.mask.shape[-2:] == (32, 32)
-
-    transfo = Resize((32, 32), preserve_aspect_ratio=True)
-    out = transfo(Sample(image=input_t, target=target_boxes))
-    assert isinstance(out, Sample)
-    assert hasattr(out, "image") and hasattr(out, "target")
-    assert out.image.shape[-2:] == (32, 32)
-
-    transfo = Resize(
-        (32, 32),
-        preserve_aspect_ratio=True,
-        return_padding_mask=True,
-    )
-
-    out = transfo(Sample(image=input_t, target=target_boxes))
-    assert isinstance(out, Sample)
-    assert hasattr(out, "image") and hasattr(out, "mask") and hasattr(out, "target")
-    assert out.image.shape[-2:] == (32, 32)
-    assert out.mask.shape[-2:] == (32, 32)
+    assert out.target is not None
+    if return_padding_mask:
+        assert out.mask.shape[-2:] == (32, 32)
 
 
 @pytest.mark.parametrize(
@@ -278,6 +213,11 @@ def test_rotate_sample():
     rotated_img, rotated_geoms = rotate_sample(img, rel_polys, 90, True)
     assert torch.all(rotated_img == expected_img) and np.all(rotated_geoms == expected_polys)
 
+    # No geometry: the image is still rotated and an empty array of polygons is returned
+    for empty_geoms in (np.zeros((0, 4), dtype=np.float32), np.zeros((0, 4, 2), dtype=np.float32)):
+        rotated_img, rotated_geoms = rotate_sample(img, empty_geoms, 90, True)
+        assert torch.all(rotated_img == expected_img) and rotated_geoms.shape == (0, 4, 2)
+
     with pytest.raises(AssertionError):
         rotate_sample(img, boxes[None, ...], 90, False)
 
@@ -335,7 +275,10 @@ def test_random_rotate():
     data = rotator(Sample(image=input_t, mask=input_m, target=boxes))
     r_img, r_mask = data.image, data.mask
     assert r_img.ndim == input_t.ndim
-    assert r_mask.ndim - 1 == input_m.ndim  # Mask should be 2D
+    assert r_mask.shape == r_img.shape[-2:]  # Mask should be 2D
+    # Without expansion, the mask keeps the same shape as the input mask
+    data = RandomRotate(max_angle=10.0)(Sample(image=input_t, mask=input_m, target=boxes))
+    assert data.mask.shape == input_m.shape
 
     # Empty targets with a mask: the image is still rotated and stays aligned with its mask
     rotator = RandomRotate(max_angle=30.0, expand=True)
@@ -729,6 +672,24 @@ def test_create_shadow_mask_covers_every_direction(monkeypatch, direction, expec
 
 
 @pytest.mark.parametrize(
+    "target_shape,contour_draw,direction_draw",
+    [
+        [(64, 64), [0.05, 0.2, 0.95, 0.22, 0.18, 0.0], [0.62]],
+        [(8, 8), [0.38, 0.04, 0.94, 0.22, 0.55, 0.05], [0.43]],
+    ],
+)
+def test_create_shadow_mask_base_and_tip_on_the_same_pixel(monkeypatch, target_shape, contour_draw, direction_draw):
+    # With these draws, a corner of the shadow base and the tip corner next to it are rounded to the same pixel
+    draws = [np.array(contour_draw), np.array(direction_draw)]
+    monkeypatch.setattr(np.random, "rand", lambda *shape: draws.pop(0))
+
+    mask = create_shadow_mask(target_shape)
+
+    assert mask.shape == target_shape
+    assert np.all((mask >= 0.0) & (mask <= 1.0))
+
+
+@pytest.mark.parametrize(
     "p,preserve_aspect_ratio,symmetric_pad,target",
     [
         [1, True, False, np.array([[0.1, 0.1, 0.3, 0.4]], dtype=np.float32)],
@@ -757,6 +718,71 @@ def test_random_resize(p, preserve_aspect_ratio, symmetric_pad, target):
     # Resize is already well tested
     assert torch.all(out_img == img) if p == 0 else out_img.shape != img.shape
     assert out_target.shape == target.shape
+
+
+@pytest.mark.parametrize("preserve_aspect_ratio", [False, True])
+@pytest.mark.parametrize("input_shape", [(3, 1, 50), (3, 3, 40), (3, 10, 3), (3, 2, 2)])
+def test_random_resize_small_image(input_shape, preserve_aspect_ratio):
+    # A side scaled below one pixel is kept at one pixel
+    transfo = RandomResize(scale_range=(0.1, 0.3), preserve_aspect_ratio=preserve_aspect_ratio, p=1)
+    target = np.array([[0.1, 0.1, 0.5, 0.5]], dtype=np.float32)
+
+    data = transfo(Sample(image=torch.rand(input_shape), target=target))
+
+    assert data.image.shape[0] == input_shape[0]
+    assert all(size >= 1 for size in data.image.shape[-2:])
+    assert data.target.shape == target.shape
+
+
+def test_random_pad():
+    transfo = RandomPad(max_ratio=0.5, p=1.0)
+    assert repr(transfo) == "RandomPad(max_ratio=0.5, p=1.0)"
+    with pytest.raises(ValueError):
+        RandomPad(max_ratio=-0.1)
+
+    # A white image with a dark rectangle: the padding is white, the content is untouched
+    img = torch.ones((3, 40, 100))
+    img[:, 10:30, 20:80] = 0.0
+    boxes = np.array([[0.2, 0.25, 0.8, 0.75]], dtype=np.float32)
+    polys = np.array([[[0.2, 0.25], [0.8, 0.25], [0.8, 0.75], [0.2, 0.75]]], dtype=np.float32)
+    mask = torch.ones((40, 100), dtype=torch.bool)
+    torch.manual_seed(0)
+    for target in (boxes, polys, {"words": boxes, "label": "abc"}):
+        out = transfo(Sample(image=img, target=target, mask=mask))
+        _, new_h, new_w = out.image.shape
+        assert new_h >= 40 and new_w >= 100 and new_h <= 40 + 2 * 20 and new_w <= 100 + 2 * 20
+        assert out.image.dtype == img.dtype
+        # The content is the dark rectangle on white, wherever it was moved
+        rows, cols = torch.nonzero(out.image[0] < 0.5, as_tuple=True)
+        top, left = int(rows.min()), int(cols.min())
+        assert (int(rows.max()) - top + 1, int(cols.max()) - left + 1) == (20, 60)
+        assert torch.equal(out.image[:, top - 10 : top + 30, left - 20 : left + 80], img)
+        assert torch.all(out.image[:, :, : left - 20] == 1) and torch.all(out.image[:, : top - 10] == 1)
+        # The targets follow the content
+        box = (out.target["words"] if isinstance(out.target, dict) else out.target).reshape(-1, 2)
+        np.testing.assert_allclose(box.min(axis=0) * [new_w, new_h], [left, top], atol=1e-3)
+        np.testing.assert_allclose(box.max(axis=0) * [new_w, new_h], [left + 60, top + 20], atol=1e-3)
+        if isinstance(target, dict):
+            assert out.target["label"] == "abc"
+        # The padded areas are not valid content
+        assert out.mask.shape == (new_h, new_w) and int(out.mask.sum()) == 40 * 100
+
+    # The padding takes the background color, for float and uint8 images
+    gray = torch.full((3, 20, 50), 0.6)
+    out = RandomPad(max_ratio=1.0, p=1.0)(Sample(image=gray))
+    assert torch.allclose(out.image, torch.tensor(0.6))
+    gray_uint8 = torch.full((3, 20, 50), 153, dtype=torch.uint8)
+    out = RandomPad(max_ratio=1.0, p=1.0)(Sample(image=gray_uint8))
+    assert out.image.dtype == torch.uint8 and torch.all(out.image == 153)
+
+    # Non-geometric targets (e.g. a LaTeX label) are kept, invalid geometries are rejected
+    assert RandomPad(p=1.0)(Sample(image=img, target="x ^ { 2 }")).target == "x ^ { 2 }"
+    with pytest.raises(ValueError):
+        RandomPad(p=1.0)(Sample(image=img, target=np.zeros((2, 2), dtype=np.float32)))
+
+    # p=0: unchanged
+    sample = Sample(image=img, target=boxes)
+    assert RandomPad(p=0.0)(sample) is sample
 
 
 # ----------------------------------------------------------------------------
@@ -946,3 +972,63 @@ def test_random_perspective(use_polygons):
     out = RandomPerspective(0.25)(Sample(image=img, target={"a": boxes, "b": boxes.copy(), "c": np.zeros((0, 4))}))
     assert np.allclose(out.target["a"], out.target["b"]) and out.target["c"].shape == (0, 4)
     assert not np.allclose(out.target["a"], boxes)
+
+
+def test_random_pad_class_target():
+    # A class target (e.g. font style) is not a box: it is left unchanged
+    target = np.array([1, 0, 2], dtype=np.int64)
+    out = RandomPad(max_ratio=0.5, p=1.0)(Sample(image=torch.rand((3, 20, 50)), target=target))
+    assert out.target is target
+
+
+def test_random_low_resolution():
+    transfo = RandomLowResolution(height_range=(14, 20), p=1.0)
+    assert repr(transfo) == "RandomLowResolution(height_range=(14, 20), p=1.0)"
+    with pytest.raises(ValueError):
+        RandomLowResolution(height_range=(20, 14))
+    boxes = np.array([[0.1, 0.2, 0.5, 0.6]], dtype=np.float32)
+    for dtype in (torch.float32, torch.uint8):
+        img = torch.rand((3, 64, 256)) if dtype == torch.float32 else torch.randint(0, 256, (3, 64, 256), dtype=dtype)
+        out = transfo(Sample(image=img, target=boxes, mask=torch.ones((64, 256), dtype=torch.bool)))
+        h, w = out.image.shape[-2:]
+        # Shrunk with its aspect ratio, the relative boxes are unchanged
+        assert 14 <= h <= 20 and abs(w - 256 * h / 64) <= 1 and out.image.dtype == dtype
+        assert out.target is boxes and out.mask.shape == (h, w) and out.mask.dtype == torch.bool
+    # Images already smaller are left unchanged, as with p=0
+    small = Sample(image=torch.rand((3, 10, 40)))
+    assert transfo(small) is small
+    big = Sample(image=torch.rand((3, 64, 64)))
+    assert RandomLowResolution(p=0.0)(big) is big
+
+
+def test_jpeg_compression():
+    transfo = JPEGCompression(quality_range=(30, 30), p=1.0)
+    assert repr(transfo) == "JPEGCompression(quality_range=(30, 30), p=1.0)"
+    with pytest.raises(ValueError):
+        JPEGCompression(quality_range=(0, 50))
+    torch.manual_seed(0)
+    img = torch.rand((3, 32, 64))
+    out = transfo(Sample(image=img))
+    assert out.image.shape == img.shape and out.image.dtype == torch.float32
+    assert 0 <= out.image.min() and out.image.max() <= 1 and not torch.equal(out.image, img)
+    img_uint8 = (img * 255).to(torch.uint8)
+    out = transfo(Sample(image=img_uint8))
+    assert out.image.dtype == torch.uint8 and out.image.shape == img.shape
+    # A flat image survives the compression
+    flat = torch.full((3, 32, 64), 0.5)
+    assert torch.allclose(JPEGCompression((90, 90), p=1.0)(Sample(image=flat)).image, flat, atol=2 / 255)
+
+
+def test_random_color_cast():
+    transfo = RandomColorCast(max_gain=0.05, p=1.0)
+    assert repr(transfo) == "RandomColorCast(max_gain=0.05, p=1.0)"
+    with pytest.raises(ValueError):
+        RandomColorCast(max_gain=-0.1)
+    img = torch.full((3, 16, 16), 0.8)
+    out = transfo(Sample(image=img)).image
+    gains = out[:, 0, 0] / 0.8
+    assert torch.all((gains >= 0.95 - 1e-6) & (gains <= 1.05 + 1e-6))
+    # Each channel has a single gain
+    assert torch.allclose(out, out[:, :1, :1].expand_as(out))
+    out = transfo(Sample(image=torch.full((3, 16, 16), 255, dtype=torch.uint8))).image
+    assert out.dtype == torch.uint8 and out.min() >= 242

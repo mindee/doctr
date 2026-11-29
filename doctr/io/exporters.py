@@ -17,7 +17,7 @@ from doctr.io.figures import FigureEncoder, is_picture_label, picture_regions
 from doctr.utils.common_types import BoundingBox
 
 if TYPE_CHECKING:  # pragma: no cover
-    from doctr.io.elements import Block, KIEPage, LayoutElement, Line, Page, Table
+    from doctr.io.elements import Block, Formula, KIEPage, LayoutElement, Line, Page, Table
 
 __all__ = [
     "AsciiDocExporter",
@@ -68,8 +68,17 @@ _MD_SPECIAL_CHARS = "\\`*_[]|#<>"
 _MD_LINE_MARKERS = "-+>#=`"
 # Ordered list marker at the start of a line, e.g. "3." or "3)"
 _MD_ORDERED_MARKER = re.compile(r"^(\s*\d{1,9})([.)])(?=\s|$)")
-_ADOC_SPECIAL_CHARS = "\\`*_#^~|+{}<>"
+# Written as character references: a backslash only escapes some of them in AsciiDoc, and is otherwise kept as is
+_ADOC_SPECIAL_CHARS = "\\`*_#^~|+{}[]<>$"
+# Ordered list ("1.", "a.", "iv)") or admonition ("NOTE:") at the start of a line
+_ADOC_LINE_PREFIX = re.compile(
+    r"^\s*(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"
+)
 _ADOC_LINE_MARKERS = "=*.-/+"
+# Thematic break
+_ADOC_BREAK = re.compile(r"^\s*'{3,}\s*$")
+# E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)
+_ADOC_EMAIL = re.compile(r"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b")
 
 
 def _covering_region_indices(
@@ -99,6 +108,13 @@ def _merge_overlapping_regions(elt_regions: list[int], region_geoms: list[Any], 
     return [groups[reg] if reg >= 0 else reg for reg in elt_regions]
 
 
+def _is_atomic(element: Any) -> bool:
+    """Whether a reading-order element is an item of its own (a table, a formula or a figure), not a text line"""
+    from doctr.io.elements import Formula, LayoutElement, Table
+
+    return isinstance(element, (Table, Formula, LayoutElement))
+
+
 def _xyxy(geometry: Any) -> tuple[float, float, float, float]:
     """Return the enclosing box (xmin, ymin, xmax, ymax) of a box or a polygon"""
     pts = np.asarray(geometry, dtype=np.float64).reshape(-1, 2)
@@ -122,13 +138,15 @@ def _join_caption_lines(lines: list[str]) -> str:
 def _reading_order_signature(page: "Page", direction: str) -> tuple[Any, ...]:
     """Return a cheap fingerprint of a page, used to invalidate the reading-order cache
 
-    It covers the direction and the identity of the blocks (with their line count), tables and layout regions.
+    It covers the direction and the identity of the blocks (with their line count), tables, formulas and layout
+    regions.
     In-place edits of the words of a line are not detected: drop `_reading_order_cache` after such edits.
     """
     return (
         direction,
         tuple((id(block), len(block.lines)) for block in page.blocks),
         tuple(id(table) for table in getattr(page, "tables", ()) or ()),
+        tuple(id(formula) for formula in getattr(page, "formulas", ()) or ()),
         tuple(id(region) for region in getattr(page, "layout", ()) or ()),
     )
 
@@ -144,7 +162,7 @@ def _store_reading_order(page: "Page", signature: tuple[Any, ...], result: tuple
 def page_reading_order(
     page: "Page", direction: str = "auto", include_figures: bool = False
 ) -> tuple[list[Any], list[str | None], str]:
-    """Linearize the content of a page (blocks, tables and optionally figures) in reading order
+    """Linearize the content of a page (blocks, tables, formulas and optionally figures) in reading order
 
     The result is cached on the page, so a page exported to several formats is ordered once. The figures always take
     part in the ordering, `include_figures` only controls whether they are returned.
@@ -171,8 +189,8 @@ def page_reading_order(
     direction = ReadingOrderPredictor(direction=direction).resolve_direction(
         [word.value for word in words], language=language
     )
-    # Lines, tables and figures (as floats) are ordered together
-    elements: list[Any] = [*lines, *page.tables, *picture_regions(page)]
+    # Lines, tables and figures (as floats) and formulas (in the text flow) are ordered together
+    elements: list[Any] = [*lines, *page.tables, *getattr(page, "formulas", []), *picture_regions(page)]
     items: list[Any] = []
     labels: list[str | None] = []
     if len(elements) > 0:
@@ -203,12 +221,13 @@ def page_reading_order(
 def _element_labels(
     page: "Page", elements: list[Any], elt_geoms: list[Any], elt_regions: list[int], region_geoms: list[Any]
 ) -> list[str | None]:
-    """Return the layout label of each element: the label of its layout region (None for none), 'Table' for a table
+    """Return the layout label of each element: the label of its layout region (None for none), 'Table' for a table,
+    'Formula' for a formula
 
     A figure takes its own type, unless it lies in page furniture (e.g. a logo in the page header): it is then read with
     the furniture, along with its text.
     """
-    from doctr.io.elements import LayoutElement, Table
+    from doctr.io.elements import Formula, LayoutElement, Table
     from doctr.models.reading_order import layout_label_role
     from doctr.models.reading_order.base import _FURNITURE_ROLES
 
@@ -228,6 +247,8 @@ def _element_labels(
     for idx, elt in enumerate(elements):
         if isinstance(elt, Table):
             labels[idx] = "Table"
+        elif isinstance(elt, Formula):
+            labels[idx] = "Formula"
         elif not isinstance(elt, LayoutElement) and elt_regions[idx] in furniture_of_figure:
             labels[idx] = furniture_of_figure[elt_regions[idx]]
     return labels
@@ -275,11 +296,11 @@ def _segments_to_items(
     page: "Page", elements: list[Any], segments: list[list[int]], elt_labels: list[str | None], elt_regions: list[int]
 ) -> tuple[list[Any], list[str | None]]:
     """Turn reading-ordered segments of elements into page items: one block per paragraph, one block per list item
-    (a list item wrapped over several lines is one block), tables and figures as they are
+    (a list item wrapped over several lines is one block), tables, formulas and figures as they are
 
     The artefacts of a block follow its first line; those of blocks without lines go to the last block.
     """
-    from doctr.io.elements import LayoutElement, Table
+    from doctr.io.elements import Formula, Table
     from doctr.models.reading_order import normalize_layout_label
 
     artefacts = _ArtefactClaims(page.blocks)
@@ -288,9 +309,9 @@ def _segments_to_items(
     list_region: int | None = None  # region of the list item being built
     for run in (run for segment in segments for run in _float_runs(elements, segment)):
         first, label = elements[run[0]], elt_labels[run[0]]
-        if isinstance(first, (Table, LayoutElement)):
+        if _is_atomic(first):
             items.append(first)
-            labels.append("Table" if isinstance(first, Table) else label)
+            labels.append("Table" if isinstance(first, Table) else "Formula" if isinstance(first, Formula) else label)
             list_region = None
         elif normalize_layout_label(label) in _LIST_LABELS:
             # One bullet per list-item region: consecutive lines of the same region are a single bullet
@@ -343,13 +364,11 @@ class _ArtefactClaims:
 
 
 def _float_runs(elements: list[Any], segment: list[int]) -> list[list[int]]:
-    """Split the tables and figures out of a segment (a figure in page furniture can share one)"""
-    from doctr.io.elements import LayoutElement, Table
-
+    """Split the tables, formulas and figures out of a segment (a figure in page furniture can share one)"""
     runs: list[list[int]] = []
     for idx in segment:
-        is_float = isinstance(elements[idx], (Table, LayoutElement))
-        if runs and not is_float and not isinstance(elements[runs[-1][-1]], (Table, LayoutElement)):
+        is_atomic = _is_atomic(elements[idx])
+        if runs and not is_atomic and not _is_atomic(elements[runs[-1][-1]]):
             runs[-1].append(idx)
         else:
             runs.append([idx])
@@ -400,6 +419,39 @@ def ordered_line_words(line: "Line", direction: str = "ltr", auto: bool = False)
     if direction == "rtl":
         return sorted(line.words, key=lambda word: -float(np.asarray(word.geometry, dtype=np.float64)[..., 0].mean()))
     return list(line.words)
+
+
+# The font style attributes rendered by the text exporters, and the values rendered as plain text
+_STYLE_ATTRIBUTES = ("bold", "italic", "underline", "strikethrough", "highlight", "color")
+# The default text color is not marked up, nor white text, which would be invisible on a white page
+_PLAIN_COLORS = {"black", "white"}
+
+
+def _word_style(word: Any) -> tuple[Any, ...]:
+    """The font style attributes of a word rendered by the text exporters (all None when not detected)"""
+    font_style = getattr(word, "font_style", None) or {}
+    return tuple((font_style.get(attribute) or {}).get("value") for attribute in _STYLE_ATTRIBUTES)
+
+
+def _style_runs(words: list[Any]) -> list[tuple[list[Any], dict[str, Any]]]:
+    """Group consecutive words sharing the same font style, so that a styled phrase is marked up only once
+
+    Args:
+        words: the words, in reading order
+
+    Returns:
+        the runs of words, each with its font style {"bold": bool | None, "underline": str | None, ...}
+    """
+    runs: list[tuple[list[Any], dict[str, Any]]] = []
+    previous = None
+    for word in words:
+        style = _word_style(word)
+        if runs and style == previous:
+            runs[-1][0].append(word)
+        else:
+            runs.append(([word], dict(zip(_STYLE_ATTRIBUTES, style))))
+        previous = style
+    return runs
 
 
 def predictions_in_reading_order(page: "KIEPage", predictions: list[Any], direction: str = "auto") -> list[Any]:
@@ -574,11 +626,44 @@ class _PageFigures:
         return captions
 
 
+def _html_decorations(text: str, style: dict[str, Any], color: bool) -> str:
+    """Wrap a styled run in the HTML elements of its underline, text color and highlight
+
+    Args:
+        text: the run, already escaped and marked up
+        style: the font style of the run
+        color: whether the text color is rendered
+
+    Returns:
+        the decorated run
+    """
+    if style.get("underline") == "single":
+        text = f"<u>{text}</u>"
+    elif style.get("underline") == "double":
+        text = f'<u style="text-decoration-style: double">{text}</u>'
+    if color and style.get("color") and style["color"] not in _PLAIN_COLORS:
+        text = f'<span style="color: {style["color"]}">{text}</span>'
+    highlight = style.get("highlight")
+    if highlight and highlight != "none":
+        # `<mark>` is yellow by default
+        text = (
+            f"<mark>{text}</mark>" if highlight == "yellow" else f'<mark style="background: {highlight}">{text}</mark>'
+        )
+    return text
+
+
 class _PageTextExporter:
     """Shared logic of the reading-order-aware text exporters
 
     Subclasses define the format specifics: headings, bullets, escaping, line finalization, tables and figures.
+
+    Args:
+        font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up (bold,
+            italic, underline, strikethrough, colors): False exports the plain text
     """
+
+    def __init__(self, font_style: bool = True) -> None:
+        self.font_style = font_style
 
     headings: ClassVar[dict[str, str]] = {}
     bullet: ClassVar[str] = "- "
@@ -600,6 +685,10 @@ class _PageTextExporter:
     def render_table(self, table: "Table", escape: bool = True) -> str:
         """Render a recognized table in the target format"""
         raise NotImplementedError
+
+    def render_formula(self, formula: "Formula", escape: bool = True) -> str:
+        """Render a recognized formula in the target format (its LaTeX source is never escaped as text)"""
+        return formula.value
 
     def render_figure(self, source: str | None, caption: str | None = None, escape: bool = True) -> str:
         """Render a figure in the target format
@@ -635,10 +724,32 @@ class _PageTextExporter:
         """Render the header of a detection class in a KIE export"""
         raise NotImplementedError
 
+    def render_styled(self, text: str, style: dict[str, Any]) -> str:
+        """Mark up a run of words sharing the same font style (cf. `Word.font_style`) in the target format
+
+        Args:
+            text: the text of the run, already escaped
+            style: the font style of the run, {"bold": bool | None, "italic": ..., "underline": "none" | "single" |
+                "double" | None, "strikethrough": ..., "highlight": "none" | color name | None, "color": ...}
+
+        Returns:
+            the marked up text
+        """
+        return text
+
+    def _words_text(self, words: list[Any], escape: bool) -> str:
+        """Render words in reading order, marking up their font style when it was detected"""
+        runs = []
+        style_runs = _style_runs(words) if self.font_style else [(list(words), {})]
+        for run_words, style in style_runs:
+            text = " ".join(word.render() for word in run_words)
+            text = self.escape_text(text) if escape else text
+            runs.append(self.render_styled(text, style) if text.strip() else text)
+        return " ".join(runs)
+
     def _line_text(self, line: "Line", direction: str, escape: bool) -> str:
         """Render the text of a line, ordering the words according to the reading direction."""
-        text = " ".join(word.render() for word in ordered_line_words(line, direction))
-        return self.escape_text(text) if escape else text
+        return self._words_text(ordered_line_words(line, direction), escape)
 
     def _block_lines(self, block: "Block", direction: str, escape: bool, auto: bool) -> list[str]:
         """Render the non-empty lines of a block"""
@@ -728,7 +839,7 @@ class _PageTextExporter:
         Returns:
             the exported page as a string
         """
-        from doctr.io.elements import LayoutElement, Table
+        from doctr.io.elements import Formula, LayoutElement, Table
         from doctr.models.reading_order import layout_label_role, normalize_layout_label
         from doctr.models.reading_order.base import _FURNITURE_ROLES
 
@@ -756,9 +867,13 @@ class _PageTextExporter:
                 continue
             if index in absorbed_captions or index in figure_text:
                 continue
-            if isinstance(item, Table):
+            if isinstance(item, (Table, Formula)):
                 _flush_list()
-                rendered = self.render_table(item, escape=escape)
+                rendered = (
+                    self.render_table(item, escape=escape)
+                    if isinstance(item, Table)
+                    else self.render_formula(item, escape=escape)
+                )
                 if rendered:
                     parts.append(rendered)
                 continue
@@ -798,7 +913,12 @@ class _PageTextExporter:
             if len(predictions) == 0:
                 continue
             values = "\n".join(
-                self.bullet + (self.finalize_line(self.escape_text(prediction.value)) if escape else prediction.value)
+                self.bullet
+                + (
+                    self.finalize_line(self._words_text([prediction], escape))
+                    if escape
+                    else self._words_text([prediction], escape)
+                )
                 for prediction in predictions_in_reading_order(page, predictions, direction)
             )
             parts.append(f"{self.class_header(class_name, escape)}\n\n{values}")
@@ -881,6 +1001,10 @@ class MarkdownExporter(_PageTextExporter):
         separator = "| " + " | ".join("---" for _ in grid[0]) + " |"
         return "\n".join([rows[0], separator, *rows[1:]])
 
+    def render_formula(self, formula: "Formula", escape: bool = True) -> str:
+        """Render a formula as display math: `$$`, the LaTeX source and `$$` on their own lines"""
+        return f"$$\n{formula.value}\n$$" if formula.value else ""
+
     def render_figure(self, source: str | None, caption: str | None = None, escape: bool = True) -> str:
         """Render a figure as an image, with its caption as alt text and as a visible italic line below"""
         if source is None:
@@ -899,6 +1023,15 @@ class MarkdownExporter(_PageTextExporter):
     def class_header(self, class_name: str, escape: bool = True) -> str:
         return f"**{self.escape_text(class_name) if escape else class_name}**"
 
+    def render_styled(self, text: str, style: dict[str, Any]) -> str:
+        """Bold, italic and strikethrough (GFM) as Markdown emphasis, underline and highlight as inline HTML
+        (Markdown has no syntax for them). The text color is not rendered."""
+        emphasis = "**" * bool(style.get("bold")) + "*" * bool(style.get("italic"))
+        text = f"{emphasis}{text}{emphasis[::-1]}"
+        if style.get("strikethrough"):
+            text = f"~~{text}~~"
+        return _html_decorations(text, style, color=False)
+
 
 class AsciiDocExporter(_PageTextExporter):
     """Export OCR results to AsciiDoc, with the content sorted in reading order.
@@ -914,11 +1047,16 @@ class AsciiDocExporter(_PageTextExporter):
     figure_placeholder: ClassVar[str] = "// image"
 
     def escape_text(self, text: str) -> str:
-        return "".join(f"\\{char}" if char in _ADOC_SPECIAL_CHARS else char for char in text)
+        parts = _ADOC_EMAIL.split(text)
+        emails = _ADOC_EMAIL.findall(text) + [""]
+        return "".join(
+            "".join(f"&#{ord(char)};" if char in _ADOC_SPECIAL_CHARS else char for char in part) + email
+            for part, email in zip(parts, emails)
+        )
 
     def finalize_line(self, line: str) -> str:
         stripped = line.lstrip()
-        if stripped and stripped[0] in _ADOC_LINE_MARKERS:
+        if (stripped and stripped[0] in _ADOC_LINE_MARKERS) or _ADOC_LINE_PREFIX.match(line) or _ADOC_BREAK.match(line):
             return f"{{empty}}{line}"
         return line
 
@@ -935,6 +1073,10 @@ class AsciiDocExporter(_PageTextExporter):
             )
 
         return "\n".join(["|===", _row(grid[0]), "", *[_row(row) for row in grid[1:]], "|==="])
+
+    def render_formula(self, formula: "Formula", escape: bool = True) -> str:
+        """Render a formula as a `latexmath` passthrough block"""
+        return f"[latexmath]\n++++\n{formula.value}\n++++" if formula.value else ""
 
     def render_figure(self, source: str | None, caption: str | None = None, escape: bool = True) -> str:
         """Render a figure as a block image macro, titled with its caption"""
@@ -955,11 +1097,32 @@ class AsciiDocExporter(_PageTextExporter):
     def class_header(self, class_name: str, escape: bool = True) -> str:
         return f"*{self.escape_text(class_name) if escape else class_name}*"
 
+    def render_styled(self, text: str, style: dict[str, Any]) -> str:
+        """Bold and italic as unconstrained AsciiDoc quotes, the other attributes as roles of an inline span
+        (`underline`, `line-through`, the text color and `<color>-background`, as in the Asciidoctor stylesheet)"""
+        if style.get("italic"):
+            text = f"__{text}__"
+        if style.get("bold"):
+            text = f"**{text}**"
+        roles = []
+        if style.get("underline") in ("single", "double"):
+            roles.append("underline")
+            if style["underline"] == "double":
+                roles.append("double-underline")
+        if style.get("strikethrough"):
+            roles.append("line-through")
+        if style.get("color") and style["color"] not in _PLAIN_COLORS:
+            roles.append(style["color"])
+        if style.get("highlight") and style["highlight"] != "none":
+            roles.append(f"{style['highlight']}-background")
+        return f"[{''.join('.' + role for role in roles)}]#{text}#" if roles else text
+
 
 class HTMLExporter(_PageTextExporter):
     """Export OCR results to semantic HTML, with the content sorted in reading order.
 
-    Headings map to `<h1>`/`<h2>`, list items to `<ul><li>`, recognized tables to `<table>` and
+    Headings map to `<h1>`/`<h2>`, list items to `<ul><li>`, recognized tables to `<table>`, recognized formulas to
+    `<div class="formula">` holding `$$...$$` display math (rendered by MathJax or KaTeX auto-render) and
     paragraphs to `<p>` (with `<br>` between the visual lines of a paragraph). The output is a
     fragment, not a full document: it carries no doctype, `<html>` or charset declaration.
 
@@ -980,6 +1143,17 @@ class HTMLExporter(_PageTextExporter):
 
     def escape_text(self, text: str) -> str:
         return _html_escape(text, quote=False)
+
+    def render_styled(self, text: str, style: dict[str, Any]) -> str:
+        """`<strong>`, `<em>`, `<s>`, `<u>` (double: `text-decoration-style: double`), `<mark>` for the highlight and
+        a `<span>` for the text color"""
+        if style.get("italic"):
+            text = f"<em>{text}</em>"
+        if style.get("bold"):
+            text = f"<strong>{text}</strong>"
+        if style.get("strikethrough"):
+            text = f"<s>{text}</s>"
+        return _html_decorations(text, style, color=True)
 
     def render_heading(self, norm_label: str, lines: list[str], escape: bool = True) -> str:
         tag = self.headings[norm_label]
@@ -1002,19 +1176,62 @@ class HTMLExporter(_PageTextExporter):
         figcaption = f"\n<figcaption>{self.escape_text(caption) if escape else caption}</figcaption>" if caption else ""
         return f'<figure><img src="{_html_escape(source, quote=True)}" alt="{alt}">{figcaption}</figure>'
 
+    def render_formula(self, formula: "Formula", escape: bool = True) -> str:
+        """Render a formula as `$$...$$` display math in a `<div class="formula">`"""
+        if not formula.value:
+            return ""
+        return f'<div class="formula">$${self.escape_text(formula.value) if escape else formula.value}$$</div>'
+
     def render_table(self, table: "Table", escape: bool = True) -> str:
-        """Render a table as an HTML table (first row used as header)"""
+        """Render a table as an HTML table (first row used as header). A cell spanning several rows / columns is
+        written with `rowspan` / `colspan` when the positions it covers hold no other text."""
         grid = table.to_grid()
         if len(grid) == 0 or len(grid[0]) == 0:
             return ""
+        num_rows, num_cols = len(grid), len(grid[0])
 
-        def _cell(value: str, tag: str) -> str:
+        # Top-left position -> (row span, column span) of the merged cells, and the positions they cover
+        spans: dict[tuple[int, int], tuple[int, int]] = {}
+        covered: set[tuple[int, int]] = set()
+        # The merge whose top-left comes first (row-major) wins, whatever the order of `table.cells`; with the same
+        # top-left, the one ending first
+        for cell in sorted(table.cells, key=lambda cell: (cell.row_start, cell.col_start, cell.row_end, cell.col_end)):
+            r0, c0 = cell.row_start, cell.col_start
+            r1, c1 = min(cell.row_end, num_rows - 1), min(cell.col_end, num_cols - 1)
+            if r0 < 0 or c0 < 0 or r1 < r0 or c1 < c0 or (r1 == r0 and c1 == c0):
+                continue
+            area = {(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)}
+            others = area - {(r0, c0)}
+            # Keep the dense layout when the merge would hide text or cross another merged cell
+            if area & covered or any(pos in spans for pos in area) or any(grid[r][c].strip() for r, c in others):
+                continue
+            spans[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
+            covered |= others
+
+        # Drop the rows entirely covered by merges from above (no `<tr></tr>`), shrinking the row spans crossing them
+        dropped = {r for r in range(num_rows) if all((r, c) in covered for c in range(num_cols))}
+        if dropped:
+            spans = {
+                (r0, c0): (row_span - sum(r in dropped for r in range(r0, r0 + row_span)), col_span)
+                for (r0, c0), (row_span, col_span) in spans.items()
+            }
+
+        def _cell(value: str, tag: str, position: tuple[int, int]) -> str:
             content = self.escape_text(value) if escape else value
-            return f"<{tag}>{content.strip()}</{tag}>"
+            row_span, col_span = spans.get(position, (1, 1))
+            attrs = (f' rowspan="{row_span}"' if row_span > 1 else "") + (
+                f' colspan="{col_span}"' if col_span > 1 else ""
+            )
+            return f"<{tag}{attrs}>{content.strip()}</{tag}>"
 
-        head = "<tr>" + "".join(_cell(value, "th") for value in grid[0]) + "</tr>"
-        body = "\n".join("<tr>" + "".join(_cell(value, "td") for value in row) + "</tr>" for row in grid[1:])
-        return f"<table>\n{head}\n{body}\n</table>" if body else f"<table>\n{head}\n</table>"
+        rows = [
+            "<tr>"
+            + "".join(_cell(value, "td" if r else "th", (r, c)) for c, value in enumerate(row) if (r, c) not in covered)
+            + "</tr>"
+            for r, row in enumerate(grid)
+            if r not in dropped
+        ]
+        return "<table>\n" + "\n".join(rows) + "\n</table>"
 
     def export_kie_page(self, page: "KIEPage", direction: str = "auto", escape: bool = True) -> str:
         parts: list[str] = []
@@ -1022,7 +1239,7 @@ class HTMLExporter(_PageTextExporter):
             if len(predictions) == 0:
                 continue
             values = "\n".join(
-                f"<li>{self.escape_text(prediction.value) if escape else prediction.value}</li>"
+                f"<li>{self._words_text([prediction], escape)}</li>"
                 for prediction in predictions_in_reading_order(page, predictions, direction)
             )
             header = self.escape_text(class_name) if escape else class_name
@@ -1077,15 +1294,41 @@ def _hocr_text_size(geometry: BoundingBox, height: int, dpi: int = 72) -> tuple[
     return x_size, int(round(x_size * 72 / dpi))
 
 
+def _hocr_font(word: Any, mark_up: bool = True) -> str:
+    """The hOCR `x_font` property of a word (its closest font family), empty when the font style is not detected"""
+    family = (getattr(word, "font_style", None) or {}).get("family", {}).get("value") if mark_up else None
+    if not family:
+        return ""
+    family = family.replace("\\", "\\\\").replace('"', '\\"')
+    return f'; x_font "{family}"'
+
+
+def _set_hocr_word_text(word_div: ETElement, word: Any, mark_up: bool = True) -> None:
+    """Write the text of an `ocrx_word`, inside `<strong>` / `<em>` when the word is bold / italic (cf. hOCR spec)"""
+    font_style = (getattr(word, "font_style", None) or {}) if mark_up else {}
+    parent = word_div
+    for attribute, tag in (("bold", "strong"), ("italic", "em")):
+        if (font_style.get(attribute) or {}).get("value"):
+            parent = SubElement(parent, tag)
+    parent.text = word.value
+
+
 class XMLExporter:
     """hOCR (XML) exporter for pages, KIE pages and documents.
     See the hOCR 1.2 specification for the XML convention: https://github.com/kba/hocr-spec/blob/master/1.2/spec.md
 
     >>> from doctr.io import XMLExporter
     >>> xml_bytes, xml_tree = XMLExporter().export_page(page)
+
+    Args:
+        font_style: whether the font style detected for the words (`detect_font_style=True`) is exported: the font
+            family (`x_font`), and `<strong>` / `<em>` for bold / italic words
     """
 
-    ocr_capabilities: ClassVar[str] = "ocr_page ocr_carea ocr_par ocr_line ocrx_word ocr_photo"
+    def __init__(self, font_style: bool = True) -> None:
+        self.font_style = font_style
+
+    ocr_capabilities: ClassVar[str] = "ocr_page ocr_carea ocr_par ocr_line ocrx_word ocr_photo ocr_math"
 
     def _new_document(self, file_title: str, language: str) -> tuple[ETElement, ETElement]:
         """Create the hOCR root element with its <head>, returning the root and its <body> element."""
@@ -1163,6 +1406,39 @@ class XMLExporter:
                 cell_span.text = cell.value
         return table_count + 1
 
+    def _add_formula(self, page_div: ETElement, formula: "Formula", width: int, height: int, formula_count: int) -> int:
+        """Add a formula as an hOCR text area holding an `ocr_math` element, with its LaTeX source as text
+
+        Args:
+            page_div: the `ocr_page` element
+            formula: the formula
+            width: page width in pixels
+            height: page height in pixels
+            formula_count: 1-based index of the formula on the page
+
+        Returns:
+            the index of the next formula
+        """
+        xmin, ymin, xmax, ymax = _xyxy(formula.geometry)
+        bbox = _hocr_bbox(((xmin, ymin), (xmax, ymax)), width, height)
+        area = SubElement(
+            page_div, "div", attrib={"class": "ocr_carea", "id": f"formula_area_{formula_count}", "title": bbox}
+        )
+        paragraph = SubElement(
+            area, "p", attrib={"class": "ocr_par", "id": f"formula_par_{formula_count}", "title": bbox}
+        )
+        math = SubElement(
+            paragraph,
+            "span",
+            attrib={
+                "class": "ocr_math",
+                "id": f"formula_{formula_count}",
+                "title": f"{bbox}; x_wconf {int(round(formula.confidence * 100))}",
+            },
+        )
+        math.text = formula.value
+        return formula_count + 1
+
     def _add_figure(
         self, page_div: ETElement, region: "LayoutElement", width: int, height: int, figure_count: int
     ) -> int:
@@ -1200,26 +1476,27 @@ class XMLExporter:
     ) -> tuple[bytes, ET.ElementTree]:
         """Export a page as hOCR XML, with its content sorted in reading order.
 
-        Figures are exported as `ocr_photo` areas.
+        Figures are exported as `ocr_photo` areas, formulas as `ocr_math` elements holding their LaTeX source.
 
         Args:
             page: the page to export
             file_title: the title of the XML file
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             reading_order: whether the content should be linearized in reading order. Pass False to serialize
-                `page.blocks` then `page.tables` in their raw order.
+                `page.blocks`, `page.tables` then `page.formulas` in their raw order.
             dpi: the page resolution in dots per inch, used to estimate font sizes (`x_size`, `x_fsize`)
 
         Returns:
             a tuple of the XML byte string, and its ElementTree
         """
-        from doctr.io.elements import LayoutElement, Table
+        from doctr.io.elements import Formula, LayoutElement, Table
 
         block_count: int = 1
         line_count: int = 1
         word_count: int = 1
         table_count: int = 1
         figure_count: int = 1
+        formula_count: int = 1
         height, width = page.dimensions
         page_hocr, body = self._new_document(file_title, _resolve_hocr_language(page.language))
         page_div = SubElement(
@@ -1235,7 +1512,7 @@ class XMLExporter:
         if reading_order:
             items, _, direction = page_reading_order(page, direction, include_figures=True)
         else:
-            items = [*page.blocks, *page.tables, *picture_regions(page)]
+            items = [*page.blocks, *page.tables, *page.formulas, *picture_regions(page)]
         # iterate over the blocks / lines / words and create the XML elements line by line with the attributes
         for item in items:
             if isinstance(item, Table):
@@ -1243,6 +1520,9 @@ class XMLExporter:
                 continue
             if isinstance(item, LayoutElement):
                 figure_count = self._add_figure(page_div, item, width, height, figure_count)
+                continue
+            if isinstance(item, Formula):
+                formula_count = self._add_formula(page_div, item, width, height, formula_count)
                 continue
             block = item
             if len(block.geometry) != 2:
@@ -1285,11 +1565,11 @@ class XMLExporter:
                             "id": f"word_{word_count}",
                             "title": (
                                 f"{_hocr_bbox(word.geometry, width, height)}; "
-                                f"x_wconf {int(round(word.confidence * 100))}"
+                                f"x_wconf {int(round(word.confidence * 100))}{_hocr_font(word, self.font_style)}"
                             ),
                         },
                     )
-                    word_div.text = word.value
+                    _set_hocr_word_text(word_div, word, self.font_style)
                     word_count += 1
         return ET.tostring(page_hocr, encoding="utf-8", method="xml"), ET.ElementTree(page_hocr)
 
@@ -1371,10 +1651,13 @@ class XMLExporter:
                     attrib={
                         "class": "ocrx_word",
                         "id": f"{class_name}_word_{prediction_count}",
-                        "title": f"{prediction_bbox}; x_wconf {int(round(prediction.confidence * 100))}",
+                        "title": (
+                            f"{prediction_bbox}; x_wconf {int(round(prediction.confidence * 100))}"
+                            f"{_hocr_font(prediction, self.font_style)}"
+                        ),
                     },
                 )
-                word_div.text = prediction.value
+                _set_hocr_word_text(word_div, prediction, self.font_style)
                 prediction_count += 1
         return ET.tostring(page_hocr, encoding="utf-8", method="xml"), ET.ElementTree(page_hocr)
 
@@ -1408,6 +1691,7 @@ class PageExportsMixin:
         language: dict[str, Any]
         layout: list[Any]
         tables: list["Table"]
+        formulas: list["Formula"]
 
     def render(self, block_break: str = "\n\n", direction: str = "auto", include_furniture: bool = True) -> str:
         """Renders the full text of the page, with its content sorted in reading order.
@@ -1438,7 +1722,7 @@ class PageExportsMixin:
 
         export_dict = Element.export(cast("Element", self))
         if reading_order:
-            # Tables and layout regions have their own export keys
+            # Tables, formulas and layout regions have their own export keys
             blocks = [item for item in page_reading_order(cast("Page", self))[0] if isinstance(item, Block)]
             if blocks:  # an empty linearization (no line on the page) leaves the stored blocks untouched
                 export_dict["blocks"] = [block.export() for block in blocks]
@@ -1450,6 +1734,7 @@ class PageExportsMixin:
         direction: str = "auto",
         reading_order: bool = True,
         dpi: int = 72,
+        font_style: bool = True,
     ) -> tuple[bytes, ET.ElementTree]:
         """Export the page as XML (hOCR-format), with its content sorted in reading order
         convention: https://github.com/kba/hocr-spec/blob/master/1.2/spec.md
@@ -1459,25 +1744,26 @@ class PageExportsMixin:
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             reading_order: whether the content should be linearized in reading order
             dpi: the page resolution in dots per inch, used to estimate font sizes (`x_size`, `x_fsize`)
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is exported
 
         Returns:
             a tuple of the XML byte string, and its ElementTree
         """
-        return XMLExporter().export_page(
+        return XMLExporter(font_style=font_style).export_page(
             cast("Page", self), file_title=file_title, direction=direction, reading_order=reading_order, dpi=dpi
         )
 
     def items_in_reading_order(
         self, direction: str = "auto", include_figures: bool = False
-    ) -> list["Block | Table | LayoutElement"]:
-        """Return the content of the page (blocks, tables and optionally figures) sorted in reading order.
+    ) -> list["Block | Table | Formula | LayoutElement"]:
+        """Return the content of the page (blocks, tables, formulas and optionally figures) sorted in reading order.
 
         Args:
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             include_figures: whether to return the figure regions too
 
         Returns:
-            list of blocks, tables and, if requested, figures in reading order
+            list of blocks, tables, formulas and, if requested, figures in reading order
         """
         return page_reading_order(cast("Page", self), direction, include_figures=include_figures)[0]
 
@@ -1487,6 +1773,7 @@ class PageExportsMixin:
         escape: bool = True,
         include_furniture: bool = True,
         images: "str | FigureEncoder | None" = "placeholder",
+        font_style: bool = True,
     ) -> str:
         """Export the page as Markdown, with its content sorted in reading order.
 
@@ -1496,11 +1783,12 @@ class PageExportsMixin:
             include_furniture: whether page headers, page footers and footnotes should be included
             images: how to render the figures: 'none', 'placeholder', 'embedded', or a
                 :class:`~doctr.io.FigureEncoder` (required for 'referenced')
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
 
         Returns:
             a Markdown string
         """
-        return MarkdownExporter().export_page(
+        return MarkdownExporter(font_style=font_style).export_page(
             cast("Page", self),
             direction=direction,
             escape=escape,
@@ -1514,6 +1802,7 @@ class PageExportsMixin:
         escape: bool = True,
         include_furniture: bool = True,
         images: "str | FigureEncoder | None" = "placeholder",
+        font_style: bool = True,
     ) -> str:
         """Export the page as AsciiDoc, with its content sorted in reading order.
 
@@ -1524,11 +1813,12 @@ class PageExportsMixin:
             include_furniture: whether page headers, page footers and footnotes should be included
             images: how to render the figures: 'none', 'placeholder', 'embedded', or a
                 :class:`~doctr.io.FigureEncoder` (required for 'referenced')
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
 
         Returns:
             an AsciiDoc string
         """
-        return AsciiDocExporter().export_page(
+        return AsciiDocExporter(font_style=font_style).export_page(
             cast("Page", self),
             direction=direction,
             escape=escape,
@@ -1541,6 +1831,7 @@ class PageExportsMixin:
         direction: str = "auto",
         include_furniture: bool = True,
         images: "str | FigureEncoder | None" = "placeholder",
+        font_style: bool = True,
     ) -> str:
         """Export the page as semantic HTML, with its content sorted in reading order.
 
@@ -1549,11 +1840,12 @@ class PageExportsMixin:
             include_furniture: whether page headers, page footers and footnotes should be included
             images: how to render the figures: 'none', 'placeholder', 'embedded', or a
                 :class:`~doctr.io.FigureEncoder` (required for 'referenced')
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
 
         Returns:
             an HTML string
         """
-        return HTMLExporter().export_page(
+        return HTMLExporter(font_style=font_style).export_page(
             cast("Page", self), direction=direction, include_furniture=include_furniture, images=images
         )
 
@@ -1641,6 +1933,7 @@ class KIEPageExportsMixin:
         direction: str = "auto",
         reading_order: bool = True,
         dpi: int = 72,
+        font_style: bool = True,
     ) -> tuple[bytes, ET.ElementTree]:
         """Export the page as XML (hOCR-format), with the predictions of each class in reading order
         convention: https://github.com/kba/hocr-spec/blob/master/1.2/spec.md
@@ -1650,42 +1943,57 @@ class KIEPageExportsMixin:
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             reading_order: whether the predictions of each class should be sorted in reading order
             dpi: the page resolution in dots per inch, used to estimate font sizes (`x_size`, `x_fsize`)
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is exported
 
         Returns:
             a tuple of the XML byte string, and its ElementTree
         """
-        return XMLExporter().export_kie_page(
+        return XMLExporter(font_style=font_style).export_kie_page(
             cast("KIEPage", self), file_title=file_title, direction=direction, reading_order=reading_order, dpi=dpi
         )
 
-    def export_as_markdown(self, direction: str = "auto", escape: bool = True) -> str:
+    def export_as_markdown(self, direction: str = "auto", escape: bool = True, font_style: bool = True) -> str:
         """Export the KIE page as Markdown, with the predictions of each class sorted in reading order.
 
         Args:
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             escape: whether the characters carrying a structural meaning in Markdown should be escaped
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
 
         Returns:
             a Markdown string with one section per detection class
         """
-        return MarkdownExporter().export_kie_page(cast("KIEPage", self), direction=direction, escape=escape)
+        return MarkdownExporter(font_style=font_style).export_kie_page(
+            cast("KIEPage", self), direction=direction, escape=escape
+        )
 
-    def export_as_asciidoc(self, direction: str = "auto", escape: bool = True) -> str:
+    def export_as_asciidoc(self, direction: str = "auto", escape: bool = True, font_style: bool = True) -> str:
         """Export the KIE page as AsciiDoc, with the predictions of each class sorted in reading order.
 
         Args:
             direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
             escape: whether the characters and line markers carrying a structural meaning in AsciiDoc should
                 be escaped
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
 
         Returns:
             an AsciiDoc string with one section per detection class
         """
-        return AsciiDocExporter().export_kie_page(cast("KIEPage", self), direction=direction, escape=escape)
+        return AsciiDocExporter(font_style=font_style).export_kie_page(
+            cast("KIEPage", self), direction=direction, escape=escape
+        )
 
-    def export_as_html(self, direction: str = "auto") -> str:
-        """Export the KIE page as semantic HTML, with the predictions of each class sorted in reading order"""
-        return HTMLExporter().export_kie_page(cast("KIEPage", self), direction=direction)
+    def export_as_html(self, direction: str = "auto", font_style: bool = True) -> str:
+        """Export the KIE page as semantic HTML, with the predictions of each class sorted in reading order
+
+        Args:
+            direction: reading direction, one of 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is marked up
+
+        Returns:
+            an HTML string with one section per detection class
+        """
+        return HTMLExporter(font_style=font_style).export_kie_page(cast("KIEPage", self), direction=direction)
 
     def export_as(self, format: str, **kwargs: Any) -> Any:
         """Export the KIE page in the requested format ('markdown'/'md', 'asciidoc'/'adoc', 'html',
@@ -1738,16 +2046,17 @@ class DocumentExportsMixin:
         export_dict["pages"] = [page.export(reading_order=reading_order) for page in self.pages]
         return export_dict
 
-    def export_as_xml(self, **kwargs: Any) -> list[tuple[bytes, ET.ElementTree]]:
+    def export_as_xml(self, font_style: bool = True, **kwargs: Any) -> list[tuple[bytes, ET.ElementTree]]:
         """Export the document as XML (hOCR-format)
 
         Args:
+            font_style: whether the font style detected for the words (`detect_font_style=True`) is exported
             **kwargs: additional keyword arguments passed to the XML page export
 
         Returns:
             list of tuple of (bytes, ElementTree)
         """
-        return XMLExporter().export_document(self, **kwargs)
+        return XMLExporter(font_style=font_style).export_document(self, **kwargs)
 
     def export_as_markdown(self, page_break: str = "\n\n---\n\n", **kwargs: Any) -> str:
         """Export the document as Markdown, with the content of each page sorted in reading order.
