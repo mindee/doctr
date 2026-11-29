@@ -589,8 +589,17 @@
 <span class="n">_MD_LINE_MARKERS</span> <span class="o">=</span> <span class="s2">"-+&gt;#=`"</span>
 <span class="c1"># Ordered list marker at the start of a line, e.g. "3." or "3)"</span>
 <span class="n">_MD_ORDERED_MARKER</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^(\s*\d{1,9})([.)])(?=\s|$)"</span><span class="p">)</span>
-<span class="n">_ADOC_SPECIAL_CHARS</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">`*_#^~|+</span><span class="si">{}</span><span class="s2">&lt;&gt;"</span>
+<span class="c1"># Written as character references: a backslash only escapes some of them in AsciiDoc, and is otherwise kept as is</span>
+<span class="n">_ADOC_SPECIAL_CHARS</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">`*_#^~|+</span><span class="si">{}</span><span class="s2">[]&lt;&gt;$"</span>
+<span class="c1"># Ordered list ("1.", "a.", "iv)") or admonition ("NOTE:") at the start of a line</span>
+<span class="n">_ADOC_LINE_PREFIX</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
+    <span class="sa">r</span><span class="s2">"^\s*(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"</span>
+<span class="p">)</span>
 <span class="n">_ADOC_LINE_MARKERS</span> <span class="o">=</span> <span class="s2">"=*.-/+"</span>
+<span class="c1"># Thematic break</span>
+<span class="n">_ADOC_BREAK</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\s*'{3,}\s*$"</span><span class="p">)</span>
+<span class="c1"># E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)</span>
+<span class="n">_ADOC_EMAIL</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b"</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_covering_region_indices</span><span class="p">(</span>
@@ -1570,11 +1579,16 @@
     <span class="n">figure_placeholder</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"// image"</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">escape_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\\</span><span class="si">{</span><span class="n">char</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">_ADOC_SPECIAL_CHARS</span> <span class="k">else</span> <span class="n">char</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">text</span><span class="p">)</span>
+        <span class="n">parts</span> <span class="o">=</span> <span class="n">_ADOC_EMAIL</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="n">emails</span> <span class="o">=</span> <span class="n">_ADOC_EMAIL</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="o">+</span> <span class="p">[</span><span class="s2">""</span><span class="p">]</span>
+        <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+            <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"&amp;#</span><span class="si">{</span><span class="nb">ord</span><span class="p">(</span><span class="n">char</span><span class="p">)</span><span class="si">}</span><span class="s2">;"</span> <span class="k">if</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">_ADOC_SPECIAL_CHARS</span> <span class="k">else</span> <span class="n">char</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">part</span><span class="p">)</span> <span class="o">+</span> <span class="n">email</span>
+            <span class="k">for</span> <span class="n">part</span><span class="p">,</span> <span class="n">email</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">parts</span><span class="p">,</span> <span class="n">emails</span><span class="p">)</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">finalize_line</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">line</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
         <span class="n">stripped</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">lstrip</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">stripped</span> <span class="ow">and</span> <span class="n">stripped</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">in</span> <span class="n">_ADOC_LINE_MARKERS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">stripped</span> <span class="ow">and</span> <span class="n">stripped</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">in</span> <span class="n">_ADOC_LINE_MARKERS</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_ADOC_LINE_PREFIX</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_ADOC_BREAK</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">line</span><span class="p">):</span>
             <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="se">{{</span><span class="s2">empty</span><span class="se">}}</span><span class="si">{</span><span class="n">line</span><span class="si">}</span><span class="s2">"</span>
         <span class="k">return</span> <span class="n">line</span>
 
