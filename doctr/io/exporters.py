@@ -65,7 +65,7 @@ def to_json_safe(value: Any) -> Any:
 
 _LIST_LABELS = {"list_item"}
 # Characters / line markers that carry a structural meaning and are escaped to preserve the raw OCR text
-_MD_SPECIAL_CHARS = "\\`*_[]|#<>"
+_MD_SPECIAL_CHARS = "\\`*_~[]|#<>"
 _MD_LINE_MARKERS = "-+>#=`"
 # Ordered list marker at the start of a line, e.g. "3." or "3)"
 _MD_ORDERED_MARKER = re.compile(r"^(\s*\d{1,9})([.)])(?=\s|$)")
