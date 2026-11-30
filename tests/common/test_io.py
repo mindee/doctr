@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import requests
-from PIL import Image
+from PIL import Image, ImageFile
 
 from doctr import io
 
@@ -125,8 +125,9 @@ def test_pdf(mock_pdf):
 
 
 @pytest.mark.parametrize("fmt", ["TGA", "SGI", "PCX"])
-def test_read_img_as_numpy_decoded_by_pillow(tmpdir_factory, fmt):
+def test_read_img_as_numpy_decoded_by_pillow(tmpdir_factory, monkeypatch, fmt):
     # OpenCV does not decode these formats: Pillow does
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
     img = np.zeros((20, 30, 3), dtype=np.uint8)
     img[:10, :15] = (255, 0, 0)
     img[10:, 15:] = (0, 0, 255)
@@ -140,6 +141,10 @@ def test_read_img_as_numpy_decoded_by_pillow(tmpdir_factory, fmt):
     assert np.array_equal(io.read_img_as_numpy(content), img)
     assert io.read_img_as_numpy(content, output_size=(10, 15)).shape == (10, 15, 3)
     # A truncated file is still not readable
+    with pytest.raises(ValueError):
+        io.read_img_as_numpy(content[: len(content) // 2])
+    # Nor when Pillow loads truncated images: it would return a partial image
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
     with pytest.raises(ValueError):
         io.read_img_as_numpy(content[: len(content) // 2])
 
