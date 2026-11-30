@@ -62,6 +62,44 @@ def _scaler():
     return torch.amp.GradScaler("cuda", enabled=AMP_DTYPE == torch.float16)
 
 
+def train_transforms(input_size: int) -> Compose:
+    """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end.
+
+    The synthetic crops already carry the degradations of a document (blur, noise, JPEG, perspective) within a
+    legibility budget: at most one more degradation is drawn per crop, so that the text stays readable.
+    """
+    size = (input_size, 4 * input_size)
+    return Compose([
+        # Fit the crop into (H, 4H) without padding: the augmentations work at the scale the model sees, and only on
+        # the crop
+        T.Resize(size, preserve_aspect_ratio=True, pad=False),
+        # Colors
+        T.RandomApply(T.ColorInversion(), 0.1),
+        T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
+        T.RandomColorCast(max_gain=0.1, p=0.2),
+        T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
+        # Light
+        T.RandomApply(T.RandomLighting((0.1, 0.3)), 0.2),
+        T.RandomApply(T.RandomShadow((0.2, 0.6)), 0.3),
+        T.RandomApply(T.RandomGlare((0.1, 0.4)), 0.1),
+        # Geometry
+        T.ImageTorchvisionTransform(RandomPerspective(distortion_scale=0.15, p=0.2)),
+        # One degradation at most
+        T.RandomApply(
+            T.OneOf([
+                T.GaussianBlur(sigma=(0.3, 1.0)),
+                T.GaussianNoise(mean=0, std=0.06),
+                T.JPEGCompression(quality_range=(30, 80), p=1),
+                # upscaled back to the input size by the final resize
+                T.RandomLowResolution(height_range=(input_size // 2, input_size - 6), p=1),
+            ]),
+            0.3,
+        ),
+        # Pads with zeros
+        T.Resize(size, preserve_aspect_ratio=True),
+    ])
+
+
 def record_lr(
     model: torch.nn.Module,
     train_loader: DataLoader,
@@ -386,17 +424,7 @@ def main(args):
         train_set = RecognitionDataset(
             parts[0].joinpath("images"),
             parts[0].joinpath("labels.json"),
-            img_transforms=Compose([
-                T.Resize((args.input_size, 4 * args.input_size), preserve_aspect_ratio=True),
-                # Augmentations
-                T.RandomApply(T.ColorInversion(), 0.1),
-                T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
-                T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
-                T.RandomApply(T.RandomShadow(), p=0.4),
-                T.RandomApply(T.GaussianNoise(mean=0, std=0.1), 0.1),
-                T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.3),
-                T.ImageTorchvisionTransform(RandomPerspective(distortion_scale=0.2, p=0.3)),
-            ]),
+            img_transforms=train_transforms(args.input_size),
         )
         if len(parts) > 1:
             for subfolder in parts[1:]:
@@ -437,17 +465,7 @@ def main(args):
             max_chars=args.max_chars,
             num_samples=args.train_samples * len(vocab),
             font_family=fonts,
-            img_transforms=Compose([
-                T.Resize((args.input_size, 4 * args.input_size), preserve_aspect_ratio=True),
-                # Ensure we have a 90% split of white-background images
-                T.RandomApply(T.ColorInversion(), 0.9),
-                T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
-                T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
-                T.RandomApply(T.RandomShadow(), p=0.4),
-                T.RandomApply(T.GaussianNoise(mean=0, std=0.1), 0.1),
-                T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.3),
-                T.ImageTorchvisionTransform(RandomPerspective(distortion_scale=0.2, p=0.3)),
-            ]),
+            img_transforms=train_transforms(args.input_size),
         )
     if distributed:
         sampler = DistributedSampler(train_set, rank=rank, shuffle=True, drop_last=True)
