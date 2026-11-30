@@ -302,9 +302,9 @@ class _OCRPredictor:
             ]
         )
         if not self.preserve_original_coords:
-            # expand if height and width are not equal, then remove the padding
+            # expand to keep the corners of the rotated page (square pages included), then remove the padding
             return [
-                remove_image_padding(rotate_image(page, angle, expand=page.shape[0] != page.shape[1]))
+                remove_image_padding(rotate_image(page, angle, expand=True))
                 for page, angle in zip(pages, origin_pages_orientations)
             ], []
 
