@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
+from PIL import Image, ImageFile
 
 from doctr import io
 from doctr.io import sources
@@ -266,7 +266,9 @@ def test_image_source(image_folder):
         io.ImageSource([123])
 
 
-def test_image_source_invalid_image_names_the_file(image_folder, tmp_path):
+def test_image_source_invalid_image_names_the_file(image_folder, tmp_path, monkeypatch):
+    # WeasyPrint sets Pillow's `LOAD_TRUNCATED_IMAGES` when it is imported
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
     # files that are not images fail when the source is built, from their header only
     with pytest.raises(io.PageDecodeError, match="notes.txt"):
         io.ImageSource([image_folder / "page_0.png", image_folder / "notes.txt"])
@@ -456,6 +458,8 @@ def test_document_file_lazy(mock_pdf, image_folder):
 
 
 def test_document_file_from_files(mock_pdf, image_folder, tmp_path, caplog, monkeypatch):
+    # WeasyPrint sets Pillow's `LOAD_TRUNCATED_IMAGES` when it is imported
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
     pdf_bytes = Path(mock_pdf).read_bytes()
     image = str(image_folder / "page_0.png")
 
