@@ -473,6 +473,11 @@ def test_markdown_finalize_line(line, expected):
         # E-mail addresses are kept as is, so Asciidoctor links the whole address
         ("mail jane_doe@example.com", "mail jane_doe@example.com"),
         ("<john+tag@example.com>", "&#60;john+tag@example.com&#62;"),
+        # AsciiDoc replaces these with a symbol, a dash or an ellipsis
+        ("(C) Paris (R) (TM)", "&#40;C) Paris &#40;R) &#40;TM)"),
+        ("pages 3--7 -- end", "pages 3&#45;-7 &#45;- end"),
+        ("Wait... 12....", "Wait&#46;.. 12&#46;&#46;.."),
+        ("(c) (A) a-b 1..2", "(c) (A) a-b 1..2"),
     ],
 )
 def test_asciidoc_escape_text(text, expected):
@@ -1053,7 +1058,7 @@ def test_page_export_images_fallbacks():
             'Fig [1], "a" <b>',
             ['.Fig &#91;1&#93;, "a" &#60;b&#62;\nimage::data:image/png;base64,', '["Fig [1], \\"a\\" <b>"]'],
         ),
-        (AsciiDocExporter, True, "... continued", [".{empty}... continued\nimage::data:image/png;base64,"]),
+        (AsciiDocExporter, True, "... continued", [".&#46;.. continued\nimage::data:image/png;base64,"]),
         (AsciiDocExporter, True, None, ["image::data:image/png;base64,", "[]\n\nThe trend continued"]),
         (
             HTMLExporter,
