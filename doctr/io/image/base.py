@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFile, ImageOps
+from PIL import Image, ImageOps
 
 from doctr.utils.common_types import AbstractFile
 
@@ -95,10 +95,8 @@ def read_img_as_numpy(
     is_rgb = img is not None
     if img is None:
         img = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
-    if img is None and not ImageFile.LOAD_TRUNCATED_IMAGES:
-        # A format OpenCV does not decode (TGA, PCX, SGI, PSD, ...) or only in some builds (JPEG 2000).
-        # Not when Pillow loads truncated images (WeasyPrint sets this on import): a damaged file would
-        # be returned as a partial image
+    if img is None:
+        # A format OpenCV does not decode (TGA, PCX, SGI, PSD, ...) or only in some builds (JPEG 2000)
         img = _decode_with_pillow(content)
         is_rgb = img is not None
 

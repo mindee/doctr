@@ -143,10 +143,9 @@ def test_read_img_as_numpy_decoded_by_pillow(tmpdir_factory, monkeypatch, fmt):
     # A truncated file is still not readable
     with pytest.raises(ValueError):
         io.read_img_as_numpy(content[: len(content) // 2])
-    # Nor when Pillow loads truncated images: it would return a partial image
+    # Pillow's setting is followed: when it is set, the part that can be read is decoded
     monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
-    with pytest.raises(ValueError):
-        io.read_img_as_numpy(content[: len(content) // 2])
+    assert io.read_img_as_numpy(content[: len(content) // 2]).shape == (20, 30, 3)
 
 
 def test_read_img_as_numpy_exif_orientation(tmpdir_factory):
