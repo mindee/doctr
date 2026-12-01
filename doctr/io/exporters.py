@@ -82,6 +82,8 @@ _ADOC_LINE_MARKERS = "=*.-/+"
 _ADOC_BREAK = re.compile(r"^\s*'{3,}\s*$")
 # E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)
 _ADOC_EMAIL = re.compile(r"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b")
+# The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ...
+_ADOC_REPLACEMENT = re.compile(r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)")
 
 
 def _covering_region_indices(
@@ -1053,10 +1055,12 @@ class AsciiDocExporter(_PageTextExporter):
     def escape_text(self, text: str) -> str:
         parts = _ADOC_EMAIL.split(text)
         emails = _ADOC_EMAIL.findall(text) + [""]
-        return "".join(
-            "".join(f"&#{ord(char)};" if char in _ADOC_SPECIAL_CHARS else char for char in part) + email
-            for part, email in zip(parts, emails)
-        )
+        return "".join(self._escape_part(part) + email for part, email in zip(parts, emails))
+
+    @staticmethod
+    def _escape_part(text: str) -> str:
+        escaped = "".join(f"&#{ord(char)};" if char in _ADOC_SPECIAL_CHARS else char for char in text)
+        return _ADOC_REPLACEMENT.sub(lambda m: f"&#{ord(m.group(0))};", escaped)
 
     def finalize_line(self, line: str) -> str:
         stripped = line.lstrip()
