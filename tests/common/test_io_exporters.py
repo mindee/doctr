@@ -503,6 +503,20 @@ def test_asciidoc_finalize_line(line, expected):
 @pytest.mark.parametrize(
     "text, expected",
     [
+        # "~~~" at the start of a line opens a code block, and "~~text~~" is struck through
+        ("~~~", "\\~\\~\\~"),
+        ("~~old~~ price", "\\~\\~old\\~\\~ price"),
+        ("~5 min", "\\~5 min"),
+    ],
+)
+def test_markdown_escape_text_tilde(text, expected):
+    exporter = MarkdownExporter()
+    assert exporter.finalize_line(exporter.escape_text(text)) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
         ("&copy; 2024", "\\&copy; 2024"),
         ("use &amp; and &lt;div&gt;", "use \\&amp; and \\&lt;div\\&gt;"),
         ("&nbsp;&nbsp;", "\\&nbsp;\\&nbsp;"),
