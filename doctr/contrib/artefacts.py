@@ -69,10 +69,11 @@ class ArtefactDetector(_BasePredictor):
         results = []
 
         for batch in zip(output, input_images):
-            for out, img in zip(batch[0], batch[1]):
-                org_height, org_width = img.shape[:2]
-                width_scale, height_scale = org_width / self.input_shape[2], org_height / self.input_shape[1]
-                for res in out:
+            for out in batch[0]:
+                # Each image of the batch has its own size to scale its boxes to
+                for res, img in zip(out, batch[1]):
+                    org_height, org_width = img.shape[:2]
+                    width_scale, height_scale = org_width / self.input_shape[2], org_height / self.input_shape[1]
                     sample_results = []
                     for row in np.transpose(np.squeeze(res)):
                         classes_scores = row[4:]

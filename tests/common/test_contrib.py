@@ -35,3 +35,26 @@ def test_artefact_detector(mock_artefact_image_stream):
     assert len(results[0]) == 9
     # test visualization non-blocking for tests
     detector.show(block=False)
+
+
+def test_artefact_detector_batch_scale(mock_artefact_image_stream):
+    # The boxes of each page of a batch are scaled to the size of that page, not to the one of the first page
+    detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
+    # The same raw prediction for 2 pages: a box in the middle of the model input (x, y, w, h, class scores),
+    # and one below the confidence threshold
+    rows = np.array(
+        [[512, 512, 256, 256, 0.0, 0.9, 0.0, 0.0], [100, 100, 50, 50, 0.1, 0.0, 0.0, 0.0]], dtype=np.float32
+    )
+    pages = [np.zeros((1024, 2048, 3), dtype=np.uint8), np.zeros((512, 256, 3), dtype=np.uint8)]
+    results = detector.postprocess([[np.stack([rows.T, rows.T])]], [pages])
+    assert [[artefact["label"] for artefact in page_results] for page_results in results] == [["qr_code"], ["qr_code"]]
+    assert results[0][0]["box"] == [768, 384, 1280, 640]
+    assert results[1][0]["box"] == [96, 192, 160, 320]
+
+    # A page and the same page at half its size: the artefacts of the small one are located on it
+    page = DocumentFile.from_images([mock_artefact_image_stream])[0]
+    small_page = np.ascontiguousarray(page[::2, ::2])
+    results = detector([page, small_page])
+    assert len(results) == 2 and len(results[1]) > 0
+    height, width = small_page.shape[:2]
+    assert all(artefact["box"][2] <= width and artefact["box"][3] <= height for artefact in results[1])
