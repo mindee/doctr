@@ -16,16 +16,20 @@ _BASE_VOCABS = {
     "currency": "£€¥¢฿",
     # Signs shared across scripts (e.g. m², H₂O, ½, ±, „quotes“, «guillemets», ©, §)
     # NOTE: look-alikes of existing characters are left out on purpose: º / ª (vs. °), − U+2212 (vs. - and –),
-    # ′ ″ primes (vs. ' and ") and µ micro sign (vs. Greek μ)
+    # ′ ″ primes (vs. ' and "), µ micro sign (vs. Greek μ), ∑ ∆ (vs. Greek Σ Δ), ✔ (vs. ✓), □ (vs. ☐),
+    # ● ○ (vs. • and o) and ▶ (vs. ►)
     "additional_signs": "".join([
         "§¶",  # paragraph signs
         "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾",  # superscripts
         "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎",  # subscripts
         "¼½¾⅓⅔⅛⅜⅝⅞",  # vulgar fractions
-        "±×÷≈≠≤≥∞√‰",  # math operators
+        "±×÷≈≠≤≥∞√‰∂∫",  # math operators
         "–—…•‘’‚“”„‹›«»",  # dashes, ellipsis, bullet, typographic quotes and guillemets
         "©®™№†‡",  # legal and reference marks
-        "←→",  # arrows
+        "←→↑↓↔⇐⇒⇔",  # arrows
+        "☐☑☒✓✗",  # check boxes and marks of forms
+        "■◆►★",  # bullets
+        "₩",  # won (the Korean vocab is not part of the multilingual one)
     ]),
     # Cyrillic
     "generic_cyrillic_letters": "абвгдежзийклмнопрстуфхцчшщьюяАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЬЮЯ",
@@ -252,6 +256,119 @@ _BASE_VOCABS = {
     "hebrew_specials": "ׯװױײ",
     "hebrew_punctuation": "".join(["ֽ", "־", "ֿ", "׀", "ׁ", "ׂ", "׃", "ׄ", "ׅ", "׆", "׳", "״"]),
     "hebrew_vowels": "".join(["ְ", "ֱ", "ֲ", "ֳ", "ִ", "ֵ", "ֶ", "ַ", "ָ", "ֹ", "ֺ", "ֻ", "ׇ", "ּ"]),
+    # Tibetan (deprecated U+0F77 / U+0F79 and the characters NFC decomposes are left out)
+    "tibetan_consonants": "ཀཁགངཅཆཇཉཊཋཌཎཏཐདནཔཕབམཙཚཛཝཞཟའཡརལཤཥསཧཨཪ",
+    "tibetan_subjoined": "".join([
+        "ྐ",
+        "ྑ",
+        "ྒ",
+        "ྔ",
+        "ྕ",
+        "ྖ",
+        "ྗ",
+        "ྙ",
+        "ྚ",
+        "ྛ",
+        "ྜ",
+        "ྞ",
+        "ྟ",
+        "ྠ",
+        "ྡ",
+        "ྣ",
+        "ྤ",
+        "ྥ",
+        "ྦ",
+        "ྨ",
+        "ྩ",
+        "ྪ",
+        "ྫ",
+        "ྭ",
+        "ྮ",
+        "ྯ",
+        "ྰ",
+        "ྱ",
+        "ྲ",
+        "ླ",
+        "ྴ",
+        "ྵ",
+        "ྶ",
+        "ྷ",
+        "ྸ",
+        "ྺ",
+        "ྻ",
+        "ྼ",
+    ]),
+    "tibetan_vowels": "".join(["ཱ", "ི", "ུ", "ེ", "ཻ", "ོ", "ཽ", "ྀ"]),
+    "tibetan_signs": "".join(["ཾ", "ཿ", "ྂ", "ྃ", "྄", "ྋ", "༵", "༷", "༸"]),
+    "tibetan_digits": "༠༡༢༣༤༥༦༧༨༩",
+    "tibetan_punctuation": "་།༎༄༅༔༑༈༼༽༺༻《》",
+    # Thaana (Dhivehi)
+    "thaana_consonants": "ހށނރބޅކއވމފދތލގޏސޑޒޓޔޕޖޗޘޙޚޛޜޝޞޟޠޡޢޣޤޥޱ",
+    "thaana_vowels": "".join(["ަ", "ާ", "ި", "ީ", "ު", "ޫ", "ެ", "ޭ", "ޮ", "ޯ", "ް"]),
+    # Syriac (the dotted punctuation U+0701-0704, look-alikes of . and :, is left out)
+    "syriac_letters": "ܐܒܓܔܕܖܗܘܙܚܛܜܝܞܟܠܡܢܣܤܥܦܧܨܩܪܫܬ",
+    "syriac_marks": "".join([
+        "ܑ",
+        "ܰ",
+        "ܱ",
+        "ܲ",
+        "ܳ",
+        "ܴ",
+        "ܵ",
+        "ܶ",
+        "ܷ",
+        "ܸ",
+        "ܹ",
+        "ܺ",
+        "ܻ",
+        "ܼ",
+        "ܽ",
+        "ܾ",
+        "ܿ",
+        "݀",
+        "݁",
+        "݂",
+        "݃",
+        "݄",
+        "݅",
+        "݆",
+        "݇",
+        "݈",
+        "݉",
+        "݊",
+        "̈",
+        "̇",
+        "̣",
+        "̱",
+    ]),
+    "syriac_punctuation": "܀",
+    # N'Ko (the lajanyalan U+07FA, a tatweel, is left out)
+    "nko_letters": "ߊߋߌߍߎߏߐߑߒߓߔߕߖߗߘߙߚߛߜߝߞߟߠߡߢߣߤߥߦߧ",
+    "nko_marks": "".join(["߫", "߬", "߭", "߮", "߯", "߰", "߱", "߲", "߳", "ߴ", "ߵ"]),
+    "nko_digits": "߀߁߂߃߄߅߆߇߈߉",
+    "nko_punctuation": "߷߸߹",
+    # Cherokee syllabary as written in running text (the lower-case forms U+AB70-ABBF are left out)
+    "cherokee_letters": "ᎠᎡᎢᎣᎤᎥᎦᎧᎨᎩᎪᎫᎬᎭᎮᎯᎰᎱᎲᎳᎴᎵᎶᎷᎸᎹᎺᎻᎼᎽᎾᎿᏀᏁᏂᏃᏄᏅᏆᏇᏈᏉᏊᏋᏌᏍᏎᏏᏐᏑᏒᏓᏔᏕᏖᏗᏘᏙᏚᏛᏜᏝᏞᏟᏠᏡᏢᏣᏤᏥᏦᏧᏨᏩᏪᏫᏬᏭᏮᏯᏰᏱᏲᏳᏴᏵ",
+    # Canadian syllabics of Inuktitut (Nunavut and Nunavik)
+    "inuktitut_syllables": (
+        "ᐃᐄᐅᐆᐊᐋᐱᐲᐳᐴᐸᐹᑎᑏᑐᑑᑕᑖᑭᑮᑯᑰᑲᑳᒋᒌᒍᒎᒐᒑᒥᒦᒧᒨᒪᒫᓂᓃᓄᓅᓇᓈᓯᓰᓱᓲᓴᓵ"  # i ii u uu a aa: vowels, p, t, k, g, m, n, s
+        "ᓕᓖᓗᓘᓚᓛᔨᔩᔪᔫᔭᔮᕕᕖᕗᕘᕙᕚᕆᕇᕈᕉᕋᕌᕿᖀᖁᖂᖃᖄᖏᖐᖑᖒᖓᖔᙱᙲᙳᙴᙵᙶᖠᖡᖢᖣᖤᖥ"  # l, j, v, r, q, ng, nng, ł
+        "ᐁᐯᑌᑫᒉᒣᓀᓭᓓᔦᕓᕃ"  # ai (Nunavik)
+    ),
+    "inuktitut_finals": "ᑉᑦᒃᒡᒻᓐᔅᓪᔾᕝᕐᖅᖕᖖᖦᕼᐦ",
+    # Ol Chiki (Santali)
+    "ol_chiki_letters": "ᱚᱛᱜᱝᱞᱟᱠᱡᱢᱣᱤᱥᱦᱧᱨᱩᱪᱫᱬᱭᱮᱯᱰᱱᱲᱳᱴᱵᱶᱷ",
+    "ol_chiki_marks": "ᱸᱹᱺᱻᱼᱽ",
+    "ol_chiki_digits": "᱐᱑᱒᱓᱔᱕᱖᱗᱘᱙",
+    "ol_chiki_punctuation": "᱾᱿",
+    # Meetei Mayek (Manipuri; the lum iyek U+ABEC, a look-alike of '.', is left out)
+    "meitei_letters": "ꯀꯁꯂꯃꯄꯅꯆꯇꯈꯉꯊꯋꯌꯍꯎꯏꯐꯑꯒꯓꯔꯕꯖꯗꯘꯙꯚꯛꯜꯝꯞꯟꯠꯡꯢ",
+    "meitei_vowels": "".join(["ꯣ", "ꯤ", "ꯥ", "ꯦ", "ꯧ", "ꯨ", "ꯩ", "ꯪ"]),
+    "meitei_virama": "".join(["꯭"]),
+    "meitei_digits": "꯰꯱꯲꯳꯴꯵꯶꯷꯸꯹",
+    "meitei_punctuation": "꯫",
+    # Tifinagh (Standard Moroccan Tamazight)
+    "tifinagh_letters": "ⴰⴱⴳⴷⴹⴻⴼⴽⵀⵃⵄⵅⵇⵉⵊⵍⵎⵏⵓⵔⵕⵖⵙⵚⵛⵜⵟⵡⵢⵣⵥⵯ",
 }
 
 
@@ -380,6 +497,62 @@ VOCABS["yoruba"] = (
 
 VOCABS["zulu"] = VOCABS["english"]
 
+# Latin (the language): macrons of dictionaries and school texts, ligatures and diaeresis of older prints
+VOCABS["latin_language"] = VOCABS["english"] + "āēīōūĀĒĪŌŪ" + "æœÆŒ" + "ëË"
+
+VOCABS["occitan"] = VOCABS["english"] + "àáèéíòóúçïüÀÁÈÉÍÒÓÚÇÏÜ" + "·"
+
+VOCABS["breton"] = VOCABS["english"] + "âêîôûùüñÂÊÎÔÛÙÜÑ"
+
+VOCABS["faroese"] = VOCABS["english"] + "áíóúýæøðÁÍÓÚÝÆØÐ"
+
+VOCABS["romansh"] = VOCABS["english"] + "àèéìòùäöüÀÈÉÌÒÙÄÖÜ"
+
+VOCABS["haitian_creole"] = VOCABS["english"] + "àèòÀÈÒ"
+
+VOCABS["corsican"] = VOCABS["english"] + "àèìòùÀÈÌÒÙ" + "ïüÏÜ"
+
+VOCABS["cebuano"] = VOCABS["english"] + "ñÑ" + "₱"
+
+VOCABS["tongan"] = VOCABS["english"] + "āēīōūĀĒĪŌŪ" + "ʻ"  # macrons (toloi) and the glottal stop (fakauʻa)
+
+VOCABS["kurmanji"] = VOCABS["english"] + "çêîşûÇÊÎŞÛ"
+
+# African languages written with letters of the IPA (open e and o, eng, ...) and tone marks
+VOCABS["akan"] = re.sub(r"[CcJjQqVvXxZz]", "", VOCABS["english"]) + "ɛɔƐƆ"
+
+VOCABS["bambara"] = re.sub(r"[QqVvXx]", "", VOCABS["english"]) + "ɛɔɲŋƐƆƝŊ"
+
+VOCABS["ewe"] = (
+    re.sub(r"[CcJjQq]", "", VOCABS["english"])
+    + "ɖɛƒɣŋɔʋƉƐƑƔŊƆƲ"
+    + "àáãèéẽìíĩòóõùúũÀÁÃÈÉẼÌÍĨÒÓÕÙÚŨ"
+    + "\u0300\u0301\u0303"  # combining grave, acute and tilde: tones and nasality on ɛ, ɔ
+)
+
+VOCABS["fula"] = re.sub(r"[QqVvXxZz]", "", VOCABS["english"]) + "ɓɗñŋƴƁƊÑŊƳ"
+
+VOCABS["igbo"] = (
+    re.sub(r"[QqXx]", "", VOCABS["english"])
+    + "ịọụṅỊỌỤṄ"
+    + "àáèéìíòóùúāēīōūńǹḿÀÁÈÉÌÍÒÓÙÚĀĒĪŌŪŃǸḾ"
+    + "\u0300\u0301\u0304"  # combining grave, acute and macron: tones on ị, ọ, ụ and m
+)
+
+VOCABS["kabyle"] = re.sub(r"[OoVv]", "", VOCABS["english"]) + "čǧɛɣḍḥṛṣṭẓČǦƐƔḌḤṚṢṬẒ"
+
+VOCABS["lingala"] = (
+    re.sub(r"[JjQqXx]", "", VOCABS["english"])
+    + "ɛɔƐƆ"
+    + "áâǎéêěíîǐóôǒúûÁÂǍÉÊĚÍÎǏÓÔǑÚÛ"
+    + "\u0301\u0302\u030c"  # combining acute, circumflex and caron: tones on ɛ and ɔ
+)
+
+VOCABS["wolof"] = re.sub(r"[HhVvZz]", "", VOCABS["english"]) + "àéëñóŋÀÉËÑÓŊ"
+
+# Hanyu Pinyin with tone marks
+VOCABS["pinyin"] = VOCABS["english"] + "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛÜ"
+
 # Non-latin alphabets.
 
 # Cyrillic
@@ -449,6 +622,39 @@ VOCABS["yakut"] = (
     + "₽"
 )
 
+VOCABS["tuvan"] = (
+    _BASE_VOCABS["generic_cyrillic_letters"]
+    + _BASE_VOCABS["russian_cyrillic_letters"]
+    + _BASE_VOCABS["russian_signs"]
+    + _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["punctuation"]
+    + _BASE_VOCABS["currency"]
+    + "ҢңӨөҮү"
+    + "₽"
+)
+
+VOCABS["kalmyk"] = (
+    _BASE_VOCABS["generic_cyrillic_letters"]
+    + _BASE_VOCABS["russian_cyrillic_letters"]
+    + _BASE_VOCABS["russian_signs"]
+    + _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["punctuation"]
+    + _BASE_VOCABS["currency"]
+    + "ӘәҖҗҢңӨөҮүҺһ"
+    + "₽"
+)
+
+VOCABS["buryat"] = (
+    _BASE_VOCABS["generic_cyrillic_letters"]
+    + _BASE_VOCABS["russian_cyrillic_letters"]
+    + _BASE_VOCABS["russian_signs"]
+    + _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["punctuation"]
+    + _BASE_VOCABS["currency"]
+    + "ӨөҮүҺһ"
+    + "₽"
+)
+
 VOCABS["serbian_cyrillic"] = (
     "абвгдежзиклмнопрстуфхцчшАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШ"  # limited cyrillic
     + "јЈЂђЉљЊњЋћЏџ"
@@ -504,6 +710,8 @@ VOCABS["hebrew"] = (
     + "₪"
 )
 
+VOCABS["yiddish"] = VOCABS["hebrew"]  # װ ױ ײ and the pointing (אַ אָ פֿ) are part of the Hebrew vocab
+
 # Arabic
 VOCABS["arabic"] = (
     _BASE_VOCABS["digits"]
@@ -554,6 +762,20 @@ VOCABS["marathi"] = VOCABS["devanagari"]
 
 VOCABS["nepali"] = VOCABS["devanagari"]
 
+VOCABS["pali"] = VOCABS["devanagari"]
+
+VOCABS["maithili"] = VOCABS["devanagari"]
+
+VOCABS["bhojpuri"] = VOCABS["devanagari"]
+
+VOCABS["magahi"] = VOCABS["devanagari"]
+
+VOCABS["angika"] = VOCABS["devanagari"]
+
+VOCABS["newari"] = VOCABS["devanagari"]
+
+VOCABS["konkani"] = VOCABS["devanagari"]
+
 # Gujarati
 VOCABS["gujarati"] = (
     _BASE_VOCABS["digits"]  # Western digits are the norm in modern Gujarati text
@@ -581,6 +803,8 @@ VOCABS["bengali"] = (
     + _BASE_VOCABS["bengali_signs"]
     + "৳₹"  # currency
 )
+
+VOCABS["assamese"] = VOCABS["bengali"]  # ৰ and ৱ are part of the Bengali vocab
 
 # Brahmic scripts
 VOCABS["tamil"] = (
@@ -793,6 +1017,8 @@ VOCABS["ethiopic"] = (
     + _BASE_VOCABS["punctuation"]
     + _BASE_VOCABS["currency"]
 )
+
+VOCABS["tigrinya"] = VOCABS["ethiopic"]
 
 # East Asian
 VOCABS["japanese"] = (
@@ -1117,6 +1343,85 @@ VOCABS["simplified_chinese"] = (
     + "￥"
 )
 
+# Tibetan
+VOCABS["tibetan"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["tibetan_digits"]
+    + _BASE_VOCABS["tibetan_consonants"]
+    + _BASE_VOCABS["tibetan_subjoined"]
+    + _BASE_VOCABS["tibetan_vowels"]
+    + _BASE_VOCABS["tibetan_signs"]
+    + _BASE_VOCABS["tibetan_punctuation"]
+    + _BASE_VOCABS["punctuation"]
+)
+
+VOCABS["dzongkha"] = VOCABS["tibetan"]
+
+# Dhivehi (Thaana script, written right to left)
+VOCABS["dhivehi"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["thaana_consonants"]
+    + _BASE_VOCABS["thaana_vowels"]
+    + "،؛؟"  # Arabic comma, semicolon and question mark
+    + _BASE_VOCABS["punctuation"]
+)
+
+# Syriac (right to left)
+VOCABS["syriac"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["syriac_letters"]
+    + _BASE_VOCABS["syriac_marks"]
+    + _BASE_VOCABS["syriac_punctuation"]
+    + "،؛؟"  # Arabic comma, semicolon and question mark
+    + _BASE_VOCABS["punctuation"]
+)
+
+# N'Ko (Manding languages, right to left)
+VOCABS["nko"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["nko_digits"]
+    + _BASE_VOCABS["nko_letters"]
+    + _BASE_VOCABS["nko_marks"]
+    + _BASE_VOCABS["nko_punctuation"]
+    + "،؟"  # Arabic comma and question mark
+    + _BASE_VOCABS["punctuation"]
+)
+
+# Cherokee
+VOCABS["cherokee"] = _BASE_VOCABS["digits"] + _BASE_VOCABS["cherokee_letters"] + _BASE_VOCABS["punctuation"]
+
+# Inuktitut (Canadian syllabics)
+VOCABS["inuktitut"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["inuktitut_syllables"]
+    + _BASE_VOCABS["inuktitut_finals"]
+    + _BASE_VOCABS["punctuation"]
+)
+
+# Santali (Ol Chiki script)
+VOCABS["santali"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["ol_chiki_digits"]
+    + _BASE_VOCABS["ol_chiki_letters"]
+    + _BASE_VOCABS["ol_chiki_marks"]
+    + _BASE_VOCABS["ol_chiki_punctuation"]
+    + _BASE_VOCABS["punctuation"]
+)
+
+# Manipuri (Meetei Mayek script)
+VOCABS["meitei"] = (
+    _BASE_VOCABS["digits"]
+    + _BASE_VOCABS["meitei_digits"]
+    + _BASE_VOCABS["meitei_letters"]
+    + _BASE_VOCABS["meitei_vowels"]
+    + _BASE_VOCABS["meitei_virama"]
+    + _BASE_VOCABS["meitei_punctuation"]
+    + _BASE_VOCABS["punctuation"]
+)
+
+# Tamazight (Tifinagh script)
+VOCABS["tamazight"] = _BASE_VOCABS["digits"] + _BASE_VOCABS["tifinagh_letters"] + _BASE_VOCABS["punctuation"]
+
 # Multi-lingual: all the scripts of the vocabs above except Chinese, Japanese and Korean
 VOCABS["multilingual"] = "".join(
     dict.fromkeys(
@@ -1228,6 +1533,26 @@ VOCABS["multilingual"] = "".join(
         + VOCABS["armenian"]
         + VOCABS["georgian"]
         + VOCABS["ethiopic"]
+        # african languages and pinyin
+        + VOCABS["akan"]
+        + VOCABS["bambara"]
+        + VOCABS["ewe"]
+        + VOCABS["fula"]
+        + VOCABS["igbo"]
+        + VOCABS["kabyle"]
+        + VOCABS["lingala"]
+        + VOCABS["wolof"]
+        + VOCABS["pinyin"]
+        # further scripts
+        + VOCABS["tibetan"]
+        + VOCABS["dhivehi"]
+        + VOCABS["syriac"]
+        + VOCABS["nko"]
+        + VOCABS["cherokee"]
+        + VOCABS["inuktitut"]
+        + VOCABS["santali"]
+        + VOCABS["meitei"]
+        + VOCABS["tamazight"]
     )
 )
 
