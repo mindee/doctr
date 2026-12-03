@@ -93,9 +93,11 @@ class ArtefactDetector(_BasePredictor):
                             })
 
                     # Filter out overlapping boxes
-                    boxes = [res["box"] for res in sample_results]
+                    # NMSBoxes expects (xmin, ymin, width, height) boxes
+                    boxes = np.array([res["box"] for res in sample_results], dtype=int).reshape(-1, 4)
+                    boxes[:, 2:] -= boxes[:, :2]
                     scores = [res["confidence"] for res in sample_results]
-                    keep_indices = cv2.dnn.NMSBoxes(boxes, scores, self.conf_threshold, self.iou_threshold)  # type: ignore[arg-type]
+                    keep_indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores, self.conf_threshold, self.iou_threshold)  # type: ignore[arg-type]
                     sample_results = [sample_results[i] for i in keep_indices]
 
                     results.append(sample_results)
