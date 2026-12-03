@@ -53,7 +53,7 @@ class IIITHWS(AbstractDataset):
         if not os.path.exists(label_path) or not os.path.exists(img_folder):
             raise FileNotFoundError(f"unable to locate {label_path if not os.path.exists(label_path) else img_folder}")
 
-        self.data = []
+        samples: list[tuple[str, str]] = []
         self.train = train
 
         with open(label_path) as f:
@@ -70,7 +70,8 @@ class IIITHWS(AbstractDataset):
             img_path, label = annotation.split()[0:2]
             img_path = os.path.join(img_folder, img_path)
 
-            self.data.append((img_path, label))
+            samples.append((img_path, label))
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

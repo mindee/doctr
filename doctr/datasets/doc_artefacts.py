@@ -51,7 +51,7 @@ class DocArtefacts(VisionDataset):
         tmp_root = os.path.join(self.root, "images")
         with open(os.path.join(self.root, "labels.json"), "rb") as f:
             labels = json.load(f)
-        self.data = []
+        samples: list[tuple[str, dict[str, Any]]] = []
         img_list = os.listdir(tmp_root)
         if len(labels) != len(img_list):
             raise AssertionError("the number of images and labels do not match")
@@ -75,8 +75,9 @@ class DocArtefacts(VisionDataset):
                     ],
                     axis=1,
                 )
-            self.data.append((img_name, dict(boxes=boxes, labels=classes)))
+            samples.append((img_name, dict(boxes=boxes, labels=classes)))
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

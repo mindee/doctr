@@ -74,7 +74,7 @@ class IMGUR5K(AbstractDataset):
         if not os.path.exists(label_path) or not os.path.exists(img_folder):
             raise FileNotFoundError(f"unable to locate {label_path if not os.path.exists(label_path) else img_folder}")
 
-        self.data = []
+        samples: list[tuple[str | Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         self.train = train
         np_dtype = np.float32
 
@@ -149,9 +149,11 @@ class IMGUR5K(AbstractDataset):
                                 tmp_img.save(os.path.join(reco_folder_path, f"{reco_images_counter}.png"))
                                 reco_images_counter += 1
                 elif detection_task:
-                    self.data.append((img_path, np.asarray(box_targets, dtype=np_dtype)))
+                    samples.append((img_path, np.asarray(box_targets, dtype=np_dtype)))
                 else:
-                    self.data.append((img_path, dict(boxes=np.asarray(box_targets, dtype=np_dtype), labels=labels)))
+                    samples.append((img_path, dict(boxes=np.asarray(box_targets, dtype=np_dtype), labels=labels)))
+
+        self.data = samples
 
         if recognition_task:
             self._read_from_folder(reco_folder_path)

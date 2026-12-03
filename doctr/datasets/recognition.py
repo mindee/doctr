@@ -35,7 +35,7 @@ class RecognitionDataset(AbstractDataset):
     ) -> None:
         super().__init__(img_folder, **kwargs)
 
-        self.data = []
+        samples: list[tuple[str, str]] = []
         with open(labels_path, encoding="utf-8") as f:
             labels = json.load(f)
 
@@ -43,7 +43,8 @@ class RecognitionDataset(AbstractDataset):
             if not os.path.exists(os.path.join(self.root, img_name)):
                 raise FileNotFoundError(f"unable to locate {os.path.join(self.root, img_name)}")
 
-            self.data.append((img_name, label))
+            samples.append((img_name, label))
+        self.data = samples
 
     def merge_dataset(self, ds: AbstractDataset) -> None:
         """Append the samples of another dataset (the image paths become absolute)

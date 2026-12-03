@@ -489,7 +489,7 @@ class FontStyleDataset(AbstractDataset):
         with open(labels_path, encoding="utf-8") as f:
             labels = json.load(f)
 
-        self.data = []
+        samples: list[tuple[str, np.ndarray]] = []
         for img_name, label in labels.items():
             if not os.path.exists(os.path.join(self.root, img_name)):
                 raise FileNotFoundError(f"unable to locate {os.path.join(self.root, img_name)}")
@@ -497,7 +497,8 @@ class FontStyleDataset(AbstractDataset):
                 target = encode_font_style(label, self.attributes)
             except (KeyError, ValueError) as e:
                 raise ValueError(f"invalid label for {img_name}: {e}") from e
-            self.data.append((img_name, target))
+            samples.append((img_name, target))
+        self.data = samples
 
     def merge_dataset(self, ds: AbstractDataset) -> None:
         """Append the samples of another dataset (the image paths become absolute)

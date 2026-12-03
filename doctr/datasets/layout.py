@@ -52,7 +52,7 @@ class LayoutDataset(AbstractDataset):
         with open(label_path, "rb") as f:
             labels = json.load(f)
 
-        self.data = []
+        samples: list[tuple[str, tuple[np.ndarray, list[str]]]] = []
         np_dtype = np.float32
 
         for img_name, label in labels.items():
@@ -83,13 +83,15 @@ class LayoutDataset(AbstractDataset):
                 np_dtype=np_dtype,
             )
 
-            self.data.append((
+            samples.append((
                 img_name,
                 (
                     np.asarray(geoms, dtype=np_dtype),
                     polygon_classes,
                 ),
             ))
+
+        self.data = samples
 
         # Expose every class in every sample so the class -> channel mapping never shifts
         self._pre_transforms = partial(pre_transform_multiclass, class_names=self.class_names)

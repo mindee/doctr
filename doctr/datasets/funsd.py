@@ -71,7 +71,7 @@ class FUNSD(VisionDataset):
 
         # # list images
         tmp_root = os.path.join(self.root, subfolder, "images")
-        self.data = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         for img_path in tqdm(
             iterable=os.listdir(tmp_root), desc="Preparing and Loading FUNSD", total=len(os.listdir(tmp_root))
         ):
@@ -109,16 +109,17 @@ class FUNSD(VisionDataset):
                 for crop, label in zip(crops, list(text_targets)):
                     # filter labels with unknown characters
                     if not any(char in label for char in ["☑", "☐", "\u03bf", "\uf703", "\uf702", " "]):
-                        self.data.append((crop, label.replace("–", "-")))
+                        samples.append((crop, label.replace("–", "-")))
             elif detection_task:
-                self.data.append((img_path, np.asarray(box_targets, dtype=np_dtype)))
+                samples.append((img_path, np.asarray(box_targets, dtype=np_dtype)))
             else:
-                self.data.append((
+                samples.append((
                     img_path,
                     dict(boxes=np.asarray(box_targets, dtype=np_dtype), labels=list(text_targets)),
                 ))
 
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

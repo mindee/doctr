@@ -65,7 +65,7 @@ class TableStructureDataset(AbstractDataset):
         with open(label_path, "rb") as f:
             labels = json.load(f)
 
-        self.data = []
+        samples: list[tuple[str, dict[str, np.ndarray]]] = []
         for img_name, label in labels.items():
             img_path = os.path.join(self.root, img_name)
 
@@ -80,7 +80,9 @@ class TableStructureDataset(AbstractDataset):
                 raise ValueError(f"logic is expected to have shape (N, 4), got {logic.shape}")
             if not use_polygons:
                 cells = np.concatenate((cells.min(axis=1), cells.max(axis=1)), axis=1)
-            self.data.append((img_name, {"cells": cells, "logic": logic}))
+            samples.append((img_name, {"cells": cells, "logic": logic}))
+
+        self.data = samples
 
     # NOTE: Override basic dataset method __getitem__ to handle table-specific targets
     def __getitem__(self, index: int) -> Sample:

@@ -54,7 +54,7 @@ class DetectionDataset(AbstractDataset):
         with open(label_path, "rb") as f:
             labels = json.load(f)
 
-        self.data = []
+        samples: list[tuple[str, tuple[np.ndarray, list[str]]]] = []
         np_dtype = np.float32
         for img_name, label in labels.items():
             # File existence check
@@ -63,7 +63,9 @@ class DetectionDataset(AbstractDataset):
 
             geoms, polygons_classes = self.format_polygons(label["polygons"], use_polygons, np_dtype)
 
-            self.data.append((img_name, (np.asarray(geoms, dtype=np_dtype), polygons_classes)))
+            samples.append((img_name, (np.asarray(geoms, dtype=np_dtype), polygons_classes)))
+
+        self.data = samples
 
         # Every sample exposes the full (sorted) set of classes so that the class -> channel mapping
         # is identical across samples, even when a class has no box in a given image.

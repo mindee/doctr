@@ -74,7 +74,7 @@ class CORD(VisionDataset):
 
         # list images
         tmp_root = os.path.join(self.root, "image")
-        self.data = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         self.train = train
         np_dtype = np.float32
         for img_path in tqdm(
@@ -118,16 +118,17 @@ class CORD(VisionDataset):
                 )
                 for crop, label in zip(crops, list(text_targets)):
                     if " " not in label:
-                        self.data.append((crop, label))
+                        samples.append((crop, label))
             elif detection_task:
-                self.data.append((img_path, np.asarray(box_targets, dtype=int).clip(min=0)))
+                samples.append((img_path, np.asarray(box_targets, dtype=int).clip(min=0)))
             else:
-                self.data.append((
+                samples.append((
                     img_path,
                     dict(boxes=np.asarray(box_targets, dtype=int).clip(min=0), labels=list(text_targets)),
                 ))
 
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"
