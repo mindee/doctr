@@ -269,6 +269,15 @@ VOCAB_GROUPS = {
         "cebuano",
         "tongan",
         "kurmanji",
+        "akan",
+        "bambara",
+        "ewe",
+        "fula",
+        "igbo",
+        "kabyle",
+        "lingala",
+        "wolof",
+        "pinyin",
     ],  # fmt: skip
     "Cyrillic script": [
         "russian",
@@ -323,7 +332,11 @@ VOCAB_GROUPS = {
         "malayalam",
         "punjabi",
         "odia",
+        "meitei",
+        "santali",
     ],  # fmt: skip
+    "Tibetan script": ["tibetan", "dzongkha"],
+    "Thaana, Syriac & N'Ko scripts": ["dhivehi", "syriac", "nko"],
     "Southeast Asian & other scripts": [
         "thai",
         "lao",
@@ -336,6 +349,7 @@ VOCAB_GROUPS = {
         "ethiopic",
         "tigrinya",
     ],  # fmt: skip
+    "Cherokee, Canadian syllabics & Tifinagh scripts": ["cherokee", "inuktitut", "tamazight"],
     "East Asian scripts": ["japanese", "korean", "simplified_chinese"],
 }
 
