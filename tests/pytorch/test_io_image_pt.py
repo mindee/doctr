@@ -119,3 +119,28 @@ def test_img_as_tensor_16_bit(tmpdir_factory):
     for img in (read_img_as_tensor(path, dtype=torch.uint8), decode_img_as_tensor(img_stream, dtype=torch.uint8)):
         assert img.shape == (3, 4, 4)
         assert img[:, 0].tolist() == [[0, 36, 195, 255]] * 3
+
+
+@pytest.mark.parametrize(
+    "values, dtype, expected",
+    [
+        # 32-bit integers: up to 255 they are kept, then read as 16-bit, then scaled by the largest one
+        ([0, 63, 127, 255], np.int32, [0, 63, 127, 255]),
+        ([0, 16384, 32768, 65535], np.int32, [0, 64, 128, 255]),
+        ([0, 250_000, 500_000, 1_000_000], np.int32, [0, 63, 127, 255]),
+        ([-5, 0, 100, 200], np.int32, [0, 0, 100, 200]),
+        # floats: up to 1 they are read as 0 to 1
+        ([0.0, 0.25, 0.5, 1.0], np.float32, [0, 63, 127, 255]),
+        ([0.0, 63.0, 127.0, 255.0], np.float32, [0, 63, 127, 255]),
+        ([np.nan, np.inf, 0.5, 1.0], np.float32, [0, 0, 127, 255]),
+    ],
+)
+def test_img_as_tensor_32_bit(tmpdir_factory, values, dtype, expected):
+    path = str(tmpdir_factory.mktemp("images").join("img.tiff"))
+    Image.fromarray(np.tile(np.array(values, dtype=dtype), (4, 1))).save(path, format="TIFF")
+    with open(path, "rb") as f:
+        content = f.read()
+
+    for img in (read_img_as_tensor(path, dtype=torch.uint8), decode_img_as_tensor(content, dtype=torch.uint8)):
+        assert img.shape == (3, 4, 4)
+        assert img[:, 0].tolist() == [expected] * 3

@@ -15,6 +15,27 @@ from doctr.utils.common_types import AbstractFile
 __all__ = ["read_img_as_numpy"]
 
 
+def _scale_to_uint8(img: np.ndarray) -> np.ndarray:
+    """Scale a 32-bit integer or float image to 8 bits, from the range its largest value falls in
+
+    Args:
+        img: a 2D array of integers or floats
+
+    Returns:
+        the image in np.uint8: a float image up to 1 is read as 0 to 1, values up to 255 are kept,
+        up to 65535 they are read as 16-bit ones, and above that the largest one becomes white
+    """
+    values = np.nan_to_num(img.astype(np.float64), posinf=0, neginf=0)
+    peak = values.max()
+    if img.dtype.kind == "f" and peak <= 1:
+        values *= 255
+    elif peak > 65535:
+        values *= 255 / peak
+    elif peak > 255:
+        values /= 256
+    return np.clip(values, 0, 255).astype(np.uint8)
+
+
 def _pil_to_rgb_array(pil_img: Image.Image) -> np.ndarray:
     """Convert a PIL image to an RGB array, with its EXIF orientation applied (like `cv2.imdecode` does)
     and transparent pixels placed on a white background
@@ -30,6 +51,8 @@ def _pil_to_rgb_array(pil_img: Image.Image) -> np.ndarray:
     if pil_img.mode.startswith("I;16"):
         # Converting a 16-bit image to RGB clips its values to 255: scale them to 8 bits like `cv2.imdecode` does
         pil_img = Image.fromarray((np.asarray(pil_img) >> 8).astype(np.uint8))
+    elif pil_img.mode in ("I", "F"):
+        pil_img = Image.fromarray(_scale_to_uint8(np.asarray(pil_img)))
     if not has_transparency:
         return np.array(pil_img.convert("RGB"))
     rgba = np.asarray(pil_img if pil_img.mode == "RGBA" else pil_img.convert("RGBA"))
