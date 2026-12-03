@@ -5,6 +5,7 @@ import tempfile
 import pytest
 
 from doctr import models
+from doctr.datasets import VOCABS
 from doctr.models.factory import _save_model_and_config_for_hf_hub, from_hub, push_to_hf_hub
 
 
@@ -69,7 +70,7 @@ def test_models_huggingface_hub(arch_name, task_name, dummy_model_id, tmpdir):
         assert len(os.listdir(tmp_dir)) == 2
         assert os.path.exists(tmp_dir + "/pytorch_model.bin")
         assert os.path.exists(tmp_dir + "/config.json")
-        tmp_config = json.load(open(tmp_dir + "/config.json"))
+        tmp_config = json.load(open(tmp_dir + "/config.json", encoding="utf-8"))
         assert arch_name == tmp_config["arch"]
         assert task_name == tmp_config["task"]
         assert all(key in model.cfg.keys() for key in tmp_config.keys())
@@ -77,3 +78,14 @@ def test_models_huggingface_hub(arch_name, task_name, dummy_model_id, tmpdir):
         # test from hub
         hub_model = from_hub(repo_id=dummy_model_id)
         assert isinstance(hub_model, type(model))
+
+
+def test_save_config_for_hf_hub_keeps_vocab(tmp_path):
+    vocab = VOCABS["multilingual"]
+    model = models.recognition.crnn_mobilenet_v3_small(pretrained=False, pretrained_backbone=False, vocab=vocab)
+
+    _save_model_and_config_for_hf_hub(model, arch="crnn_mobilenet_v3_small", task="recognition", save_dir=str(tmp_path))
+
+    # from_hub reads the config in binary mode, so it has to be UTF-8 whatever the locale encoding is
+    with open(tmp_path / "config.json", "rb") as f:
+        assert json.load(f)["vocab"] == vocab
