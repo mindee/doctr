@@ -63,13 +63,7 @@ def _scaler():
 
 
 def train_transforms(input_size: int) -> Compose:
-    """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end.
-
-    The synthetic crops already carry the degradations of a document (blur, noise, JPEG, perspective) within a
-    legibility budget: at most one more degradation is drawn per crop, so that the text stays readable. A lower
-    resolution is drawn on its own: words on pages scanned at 100-150 dpi are only 10-14 px high (37% of the FUNSD
-    words are below 14 px). It stops at 12 px, where most crops stay readable; smaller text comes from the data.
-    """
+    """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end."""
     size = (input_size, 4 * input_size)
     return Compose([
         # Fit the crop into (H, 4H) without padding: the augmentations work at the scale the model sees, and only on
