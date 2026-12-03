@@ -10,16 +10,18 @@ from collections.abc import Sequence
 from collections.abc import Sequence as SequenceType
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
-import torch
 from PIL import Image
 
 from doctr.io.image import get_img_shape
 from doctr.utils.geometry import convert_to_relative_coords, extract_crops, extract_rcrops
 
 from .vocabs import VOCABS
+
+if TYPE_CHECKING:
+    import torch
 
 __all__ = [
     "translate",
@@ -33,7 +35,7 @@ __all__ = [
     "convert_target_to_relative",
 ]
 
-ImageTensor = TypeVar("ImageTensor", bound=torch.Tensor)
+ImageTensor = TypeVar("ImageTensor", bound="torch.Tensor")
 
 
 def translate(

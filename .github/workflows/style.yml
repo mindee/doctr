@@ -49,7 +49,7 @@ jobs:
           extras: dev
           cache-models: "false"
       - name: Install ty
-        run: pip install "ty>=1.0" --upgrade
+        run: pip install ty --upgrade
       - name: Run ty
         run: |
           ty --version

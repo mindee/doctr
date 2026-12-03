@@ -147,3 +147,13 @@ def test_lw_detr_batched_loss_matches_per_set():
     g_batched = torch.autograd.grad(batched, (logits, boxes))
     for a, b in zip(g_per_set, g_batched):
         assert torch.allclose(a, b, rtol=1e-4, atol=1e-6)
+
+
+def test_lw_detr_deformable_attention_requires_inputs():
+    from doctr.models.layout.lw_detr.layers.pytorch import LWDETRMultiscaleDeformableAttention
+
+    attn = LWDETRMultiscaleDeformableAttention(d_model=32, ca_num_heads=4)
+    with pytest.raises(ValueError, match="are required"):
+        attn(torch.rand(1, 5, 32))
+    with pytest.raises(ValueError, match="are required"):
+        attn(torch.rand(1, 5, 32), encoder_hidden_states=torch.rand(1, 10, 32))
