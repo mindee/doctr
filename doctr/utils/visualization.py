@@ -4,7 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 import colorsys
 from copy import deepcopy
-from typing import Any
+from typing import Any, cast
 
 import cv2
 import matplotlib.patches as patches
@@ -129,7 +129,7 @@ def create_obj_patch(
     # A page export read back from a JSON file stores the geometries as lists instead of tuples
     if isinstance(geometry, (tuple, list)):
         if len(geometry) == 2:  # straight word BB (2 pts)
-            return rect_patch(geometry, page_dimensions, **kwargs)
+            return rect_patch(cast(BoundingBox, geometry), page_dimensions, **kwargs)
         elif len(geometry) == 4:  # rotated word BB (4 pts)
             return polygon_patch(np.asarray(geometry), page_dimensions, **kwargs)
     elif isinstance(geometry, np.ndarray) and geometry.shape == (4, 2):  # rotated line

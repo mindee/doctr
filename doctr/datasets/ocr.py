@@ -61,10 +61,7 @@ class OCRDataset(AbstractDataset):
             geoms = [list(map(float, obj["geometry"][:4])) for obj in annotations["typed_words"]]
             if use_polygons:
                 # (x, y) coordinates of top left, top right, bottom right, bottom left corners
-                geoms = [
-                    [geom[:2], [geom[2], geom[1]], geom[2:], [geom[0], geom[3]]]  # type: ignore[list-item]
-                    for geom in geoms
-                ]
+                geoms = [[geom[:2], [geom[2], geom[1]], geom[2:], [geom[0], geom[3]]] for geom in geoms]
 
             text_targets = [obj["value"] for obj in annotations["typed_words"]]
 

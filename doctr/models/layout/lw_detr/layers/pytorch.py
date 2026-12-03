@@ -4,6 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import math
+from typing import cast
 
 import torch
 import torch.nn.functional as F
@@ -284,11 +285,13 @@ class LWDETRMultiscaleDeformableAttention(nn.Module):
         self,
         hidden_states: torch.Tensor,
         attention_mask: torch.Tensor | None = None,
-        encoder_hidden_states=None,
+        encoder_hidden_states: torch.Tensor | None = None,
         position_embeddings: torch.Tensor | None = None,
-        reference_points=None,
+        reference_points: torch.Tensor | None = None,
         spatial_shapes_list=None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        if encoder_hidden_states is None or reference_points is None:
+            raise ValueError("`encoder_hidden_states` and `reference_points` are required")
         # add position embeddings to the hidden states before projecting to queries and keys
         if position_embeddings is not None:
             hidden_states = hidden_states + position_embeddings
@@ -693,7 +696,7 @@ class MultiScaleProjector(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor]]:
-        feats = [layer(xi) for layer, xi in zip(self.stages_sampling[0], x)]  # type: ignore[call-overload]
+        feats = [layer(xi) for layer, xi in zip(cast(nn.ModuleList, self.stages_sampling[0]), x)]
         fused = torch.cat(feats, dim=1)
         return [self.stages[0](fused)]
 

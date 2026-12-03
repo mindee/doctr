@@ -67,7 +67,7 @@ def rotate_sample(
     Returns:
         A tuple of rotated img (tensor), rotated geometries of shape (N, 4, 2)
     """
-    rotated_img = F.rotate(img, angle=angle, fill=0, expand=expand)  # Interpolation NEAREST by default
+    rotated_img = F.rotate(img, angle=angle, fill=[0.0], expand=expand)  # Interpolation NEAREST by default
     rotated_img = rotated_img[:3]  # when expand=True, it expands to RGBA channels
     # Get absolute coords
     _geoms = deepcopy(geoms)
@@ -88,7 +88,7 @@ def rotate_sample(
     rotated_geoms: np.ndarray = rotate_abs_geoms(
         _geoms,
         angle,
-        img.shape[1:],  # type: ignore[arg-type]
+        (img.shape[1], img.shape[2]),
         expand,
     ).astype(np.float32)
 
@@ -135,7 +135,7 @@ def random_shadow(img: torch.Tensor, opacity_range: tuple[float, float], **kwarg
     Returns:
         Shadowed image as a PyTorch tensor (same shape as input).
     """
-    shadow_mask = create_shadow_mask(img.shape[1:], **kwargs)  # type: ignore[arg-type]
+    shadow_mask = create_shadow_mask((img.shape[1], img.shape[2]), **kwargs)
     opacity = np.random.uniform(*opacity_range)
 
     # Apply Gaussian blur to the shadow mask
@@ -234,13 +234,13 @@ def perspective_sample(
         ],
         dtype=np.float32,
     )
-    warped = F.perspective(img, start.tolist(), end.tolist(), interpolation=F.InterpolationMode.BILINEAR, fill=0)
+    warped = F.perspective(img, start.tolist(), end.tolist(), interpolation=F.InterpolationMode.BILINEAR, fill=[0.0])
     warped_mask = None
     if mask is not None:
         warped_mask = (
             F
             .perspective(
-                mask.unsqueeze(0).to(torch.uint8), start.tolist(), end.tolist(), F.InterpolationMode.NEAREST, fill=0
+                mask.unsqueeze(0).to(torch.uint8), start.tolist(), end.tolist(), F.InterpolationMode.NEAREST, fill=[0.0]
             )
             .squeeze(0)
             .to(torch.bool)

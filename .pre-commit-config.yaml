@@ -21,3 +21,13 @@ repos:
       - id: ruff
         args: [ --fix ]
       - id: ruff-format
+  # The ty of the active environment, which checks `doctr` against the installed dependencies
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty
+        entry: bash -c 'ty check --python "$(command -v python)"'
+        language: system
+        types: [python]
+        files: ^doctr/
+        pass_filenames: false

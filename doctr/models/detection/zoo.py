@@ -50,17 +50,19 @@ def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = True, 
             raise ValueError(f"unknown architecture: {type(arch)}")
 
         _model = arch
-        _model.assume_straight_pages = assume_straight_pages  # type: ignore[attr-defined]
-        _model.postprocessor.assume_straight_pages = assume_straight_pages  # type: ignore[attr-defined]
+        _model.assume_straight_pages = assume_straight_pages
+        _model.postprocessor.assume_straight_pages = assume_straight_pages
 
     kwargs.pop("pretrained_backbone", None)
 
-    kwargs["mean"] = kwargs.get("mean", _model.cfg["mean"])
-    kwargs["std"] = kwargs.get("std", _model.cfg["std"])
+    # Every architecture holds its configuration
+    cfg: dict[str, Any] = _model.cfg
+    kwargs["mean"] = kwargs.get("mean", cfg["mean"])
+    kwargs["std"] = kwargs.get("std", cfg["std"])
     kwargs["batch_size"] = kwargs.get("batch_size", 2)
     chunk_size = kwargs.pop("chunk_size", 32)
     predictor = DetectionPredictor(
-        PreProcessor(_model.cfg["input_shape"][1:], **kwargs),
+        PreProcessor(cfg["input_shape"][1:], **kwargs),
         _model,
         chunk_size=chunk_size,
     )

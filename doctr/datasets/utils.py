@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
+import torch
 from PIL import Image
 
 from doctr.io.image import get_img_shape
@@ -32,7 +33,7 @@ __all__ = [
     "convert_target_to_relative",
 ]
 
-ImageTensor = TypeVar("ImageTensor")
+ImageTensor = TypeVar("ImageTensor", bound=torch.Tensor)
 
 
 def translate(
@@ -260,9 +261,9 @@ def convert_target_to_relative(
         The image and the target in relative coordinates
     """
     if isinstance(target, np.ndarray):
-        target = convert_to_relative_coords(target, get_img_shape(img))  # type: ignore[arg-type]
+        target = convert_to_relative_coords(target, get_img_shape(img))
     else:
-        target["boxes"] = convert_to_relative_coords(target["boxes"], get_img_shape(img))  # type: ignore[arg-type]
+        target["boxes"] = convert_to_relative_coords(target["boxes"], get_img_shape(img))
     return img, target
 
 

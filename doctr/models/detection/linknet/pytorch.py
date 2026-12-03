@@ -176,7 +176,7 @@ class LinkNet(nn.Module, _LinkNet):
     def forward(
         self,
         x: torch.Tensor,
-        target: list[np.ndarray] | None = None,
+        target: list[dict[str, np.ndarray]] | None = None,
         return_model_output: bool = False,
         return_preds: bool = False,
         **kwargs: Any,
@@ -216,7 +216,7 @@ class LinkNet(nn.Module, _LinkNet):
     def compute_loss(
         self,
         out_map: torch.Tensor,
-        target: list[np.ndarray],
+        target: list[dict[str, np.ndarray]],
         gamma: float = 2.0,
         alpha: float = 0.5,
         eps: float = 1e-8,
@@ -234,7 +234,7 @@ class LinkNet(nn.Module, _LinkNet):
         Returns:
             A loss tensor
         """
-        _target, _mask = self.build_target(target, out_map.shape[1:])  # type: ignore[arg-type]
+        _target, _mask = self.build_target(target, out_map.shape[1:])
 
         seg_target, seg_mask = torch.from_numpy(_target).to(dtype=out_map.dtype), torch.from_numpy(_mask)
         seg_target, seg_mask = seg_target.to(out_map.device), seg_mask.to(out_map.device)
@@ -270,7 +270,7 @@ class LinkNet(nn.Module, _LinkNet):
 def _linknet(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     fpn_layers: list[str],
     pretrained_backbone: bool = True,
     ignore_keys: list[str] | None = None,
