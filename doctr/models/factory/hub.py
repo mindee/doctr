@@ -78,7 +78,7 @@ def _save_model_and_config_for_hf_hub(model: Any, save_dir: str, arch: str, task
     model_config["arch"] = arch
     model_config["task"] = task
 
-    with config_path.open("w") as f:
+    with config_path.open("w", encoding="utf-8") as f:
         json.dump(model_config, f, indent=2, ensure_ascii=False)
 
 
@@ -180,7 +180,7 @@ https://github.com/mindee/doctr
     with tempfile.TemporaryDirectory() as tmp_dir:
         _save_model_and_config_for_hf_hub(model, tmp_dir, arch=arch, task=task)
         readme_path = Path(tmp_dir) / "README.md"
-        readme_path.write_text(readme)
+        readme_path.write_text(readme, encoding="utf-8")
 
         # Upload all files to the hub
         api.upload_folder(
