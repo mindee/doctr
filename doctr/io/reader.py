@@ -73,7 +73,7 @@ class DocumentFile:
         Returns:
             the list of pages decoded as numpy ndarray of shape H x W x 3
         """
-        if isinstance(files, (str, Path, bytes)):
+        if isinstance(files, (str, Path, bytes, bytearray, memoryview)):
             files = [files]
 
         return [read_img_as_numpy(file, **kwargs) for file in files]

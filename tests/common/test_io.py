@@ -100,6 +100,20 @@ def test_pdf(mock_pdf):
     _check_doc_content(pages, num_pages)
 
 
+def test_read_img_as_numpy_bytes_like(tmpdir_factory):
+    path = str(tmpdir_factory.mktemp("images").join("img.png"))
+    Image.fromarray(np.full((20, 30, 3), 100, dtype=np.uint8)).save(path)
+    with open(path, "rb") as f:
+        content = f.read()
+
+    expected = io.read_img_as_numpy(content)
+    assert expected.shape == (20, 30, 3)
+    for bytes_like in (bytearray(content), memoryview(content)):
+        assert np.array_equal(io.read_img_as_numpy(bytes_like), expected)
+        pages = io.DocumentFile.from_images(bytes_like)
+        assert len(pages) == 1 and np.array_equal(pages[0], expected)
+
+
 def test_read_img_as_numpy_exif_orientation(tmpdir_factory):
     # A JPEG with EXIF orientation 6 (90° clockwise display rotation)
     folder = tmpdir_factory.mktemp("images")

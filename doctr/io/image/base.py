@@ -36,7 +36,7 @@ def read_img_as_numpy(
             raise FileNotFoundError(f"unable to access {file}")
         _file: np.ndarray = np.frombuffer(Path(file).read_bytes(), np.uint8)
         img = cv2.imdecode(_file, cv2.IMREAD_COLOR)
-    elif isinstance(file, bytes):
+    elif isinstance(file, (bytes, bytearray, memoryview)):
         _file = np.frombuffer(file, np.uint8)
         img = cv2.imdecode(_file, cv2.IMREAD_COLOR)
     else:
