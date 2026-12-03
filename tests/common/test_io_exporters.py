@@ -554,6 +554,30 @@ def test_xml_export():
     assert 'id="table_1"' in xml and ">head<" in xml and ">body<" in xml
 
 
+def test_xml_export_without_invalid_characters():
+    from xml.etree import ElementTree as ET
+
+    text = "a\x00b\x1bc\x08d\ud800e\ufffef"
+    cells = [elements.TableCell(text, 0.9, ((0.1, 0.6), (0.4, 0.65)), 0, 0, 0, 0)]
+    table = elements.Table(cells=cells, num_rows=1, num_cols=1, geometry=((0.1, 0.6), (0.4, 0.65)))
+    page = elements.Page(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        [elements.Block(lines=[_line_at(text, 0.1, 0.1, 0.9, 0.15)])],
+        0,
+        (1000, 800),
+        tables=[table],
+    )
+    kie = elements.KIEPage(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        {CLASS_NAME: [elements.Prediction(text, 0.9, ((0.1, 0.1), (0.9, 0.2)), 0.9, {"value": 0, "confidence": None})]},
+        0,
+        (1000, 800),
+    )
+    for xml_bytes in (page.export_as_xml()[0], kie.export_as_xml()[0]):
+        words = [e.text for e in ET.fromstring(xml_bytes).iter() if e.get("class") == "ocrx_word"]
+        assert words and all(w == "abcdef" for w in words)
+
+
 def test_kie_page_export():
     predictions = {
         CLASS_NAME: [

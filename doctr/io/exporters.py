@@ -947,6 +947,15 @@ def _hocr_text_size(geometry: BoundingBox, height: int, dpi: int = 72) -> tuple[
     return x_size, int(round(x_size * 72 / dpi))
 
 
+# Characters that XML 1.0 does not allow in a document, not even as a character reference
+_XML_INVALID_CHARS = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(text: str) -> str:
+    """Remove the characters that make an XML document invalid, such as control characters"""
+    return _XML_INVALID_CHARS.sub("", text)
+
+
 class XMLExporter:
     """hOCR (XML) exporter for pages, KIE pages and documents.
     See the hOCR 1.2 specification for the XML convention: https://github.com/kba/hocr-spec/blob/master/1.2/spec.md
@@ -1030,7 +1039,7 @@ class XMLExporter:
                         ),
                     },
                 )
-                cell_span.text = cell.value
+                cell_span.text = _xml_text(cell.value)
         return table_count + 1
 
     def _add_figure(
@@ -1159,7 +1168,7 @@ class XMLExporter:
                             ),
                         },
                     )
-                    word_div.text = word.value
+                    word_div.text = _xml_text(word.value)
                     word_count += 1
         return ET.tostring(page_hocr, encoding="utf-8", method="xml"), ET.ElementTree(page_hocr)
 
@@ -1244,7 +1253,7 @@ class XMLExporter:
                         "title": f"{prediction_bbox}; x_wconf {int(round(prediction.confidence * 100))}",
                     },
                 )
-                word_div.text = prediction.value
+                word_div.text = _xml_text(prediction.value)
                 prediction_count += 1
         return ET.tostring(page_hocr, encoding="utf-8", method="xml"), ET.ElementTree(page_hocr)
 
