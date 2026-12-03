@@ -576,6 +576,7 @@ rotated image.</p>
 <dd><em class="sig-param"><span class="n"><span class="pre">interpolation</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">F.InterpolationMode.BILINEAR</span></span></em>,</dd>
 <dd><em class="sig-param"><span class="n"><span class="pre">preserve_aspect_ratio</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>,</dd>
 <dd><em class="sig-param"><span class="n"><span class="pre">symmetric_pad</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>,</dd>
+<dd><em class="sig-param"><span class="n"><span class="pre">pad</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>,</dd>
 <dd><em class="sig-param"><span class="n"><span class="pre">return_padding_mask</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>,</dd>
 </dl>
 
@@ -597,6 +598,8 @@ rotated image.</p>
 if True, the image will be resized to fit within the target size while maintaining its aspect ratio</p></li>
 <li><p><strong>symmetric_pad</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – whether to symmetrically pad the image to the target size,
 if True, the image will be padded equally on both sides to fit the target size</p></li>
+<li><p><strong>pad</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – whether to pad the image to the target size when the aspect ratio is preserved, if False the image is
+only resized to fit within the target size (e.g. to augment it at this scale before padding it)</p></li>
 <li><p><strong>return_padding_mask</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – whether to return a boolean mask alongside the image, with True on valid
 (image content) pixels and False on padded areas. This matches how masks propagate through the
 other transforms (padding and rotation fill new areas with False).</p></li>
