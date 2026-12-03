@@ -9,7 +9,6 @@ from typing import Any, overload
 import numpy as np
 import torch
 from torch import nn
-from torchvision.transforms import functional as F
 from torchvision.transforms import transforms as T
 
 from doctr.transforms import Resize
@@ -140,11 +139,10 @@ class PreProcessor(nn.Module):
                 raise TypeError("unsupported data type for numpy.ndarray")
             tensor = torch.from_numpy(_torch_compatible(x)).permute(0, 3, 1, 2)
 
-            # Resizing
-            if tensor.shape[-2] != self.resize.size[0] or tensor.shape[-1] != self.resize.size[1]:
-                tensor = F.resize(
-                    tensor, self.resize.size, interpolation=self.resize.interpolation, antialias=self.resize.antialias
-                )
+            # Resizing: the pages of an array share their shape, so they are resized (and padded) together, like
+            # each page of a list
+            sample = self.resize(Sample(image=tensor))
+            tensor = sample.image
             # Data type
             if tensor.dtype == torch.uint8:
                 tensor = tensor.to(dtype=torch.float32).div(255)
@@ -153,10 +151,8 @@ class PreProcessor(nn.Module):
             img_batches = [tensor]
 
             if self.resize.return_padding_mask:
-                # Plain (stretching) resize adds no padding: every pixel is valid image content
-                h, w = self.resize.size
-                mask = torch.ones((x.shape[0], h, w), dtype=torch.bool)
-                mask_batches = [mask]
+                # The same padding mask for every page
+                mask_batches = [sample.mask.unsqueeze(0).repeat(x.shape[0], 1, 1)]
 
         elif isinstance(x, list) and all(isinstance(sample, np.ndarray) for sample in x):
             # Sample transform (to tensor, resize)

@@ -73,3 +73,24 @@ def test_preprocessor_views():
     # Same for a batch of pages passed as a single array
     pages = np.rot90(np.repeat(crop[None], 2, axis=0), 3, axes=(1, 2))
     assert torch.equal(processor(pages)[0], processor(pages.copy())[0])
+
+
+@pytest.mark.parametrize("symmetric_pad", [False, True])
+def test_preprocessor_array_preserve_aspect_ratio(symmetric_pad):
+    # A batch of pages passed as a single array is padded like the same pages passed as a list: the detection
+    # predictor removes this padding from the boxes for both
+    pages = np.random.default_rng(0).integers(0, 256, (3, 40, 100, 3), dtype=np.uint8)
+    kwargs = {"preserve_aspect_ratio": True, "symmetric_pad": symmetric_pad}
+    processor = PreProcessor((64, 64), batch_size=4, **kwargs)
+    expected = processor(list(pages))
+    out = processor(pages)
+    assert len(out) == 1 and torch.equal(out[0], expected[0])
+    # The padded rows are not stretched content
+    assert torch.all(out[0][..., -12:, :] == -0.5)
+
+    # Same for the padding masks
+    processor = PreProcessor((64, 64), batch_size=4, return_padding_mask=True, **kwargs)
+    (expected_imgs, expected_masks), (imgs, masks) = processor(list(pages)), processor(pages)
+    assert torch.equal(imgs[0], expected_imgs[0])
+    assert masks[0].shape == (3, 64, 64) and torch.equal(masks[0], expected_masks[0])
+    assert not masks[0].all()
