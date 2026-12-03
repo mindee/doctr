@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import requests
-from PIL import Image
+from PIL import Image, ImageFile
 
 from doctr import io
 
@@ -122,6 +122,30 @@ def test_pdf(mock_pdf):
     # As images
     num_pages = 2
     _check_doc_content(pages, num_pages)
+
+
+@pytest.mark.parametrize("fmt", ["TGA", "SGI", "PCX"])
+def test_read_img_as_numpy_decoded_by_pillow(tmpdir_factory, monkeypatch, fmt):
+    # OpenCV does not decode these formats: Pillow does
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
+    img = np.zeros((20, 30, 3), dtype=np.uint8)
+    img[:10, :15] = (255, 0, 0)
+    img[10:, 15:] = (0, 0, 255)
+    path = str(tmpdir_factory.mktemp("images").join(f"img.{fmt.lower()}"))
+    Image.fromarray(img).save(path, format=fmt)
+
+    assert np.array_equal(io.read_img_as_numpy(path), img)
+    assert np.array_equal(io.read_img_as_numpy(path, rgb_output=False), img[..., ::-1])
+    with open(path, "rb") as f:
+        content = f.read()
+    assert np.array_equal(io.read_img_as_numpy(content), img)
+    assert io.read_img_as_numpy(content, output_size=(10, 15)).shape == (10, 15, 3)
+    # A truncated file is still not readable
+    with pytest.raises(ValueError):
+        io.read_img_as_numpy(content[: len(content) // 2])
+    # Pillow's setting is followed: when it is set, the part that can be read is decoded
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+    assert io.read_img_as_numpy(content[: len(content) // 2]).shape == (20, 30, 3)
 
 
 def test_read_img_as_numpy_exif_orientation(tmpdir_factory):
