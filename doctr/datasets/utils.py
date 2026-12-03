@@ -146,6 +146,10 @@ def encode_string(
     """
     table = _vocab_lookup_table(vocab if isinstance(vocab, str) else tuple(vocab))
     tokens = _split_tokens(input_string, vocab)
+    if not all(token in table for token in tokens):
+        # The vocabs are NFC: a label written with other code points (e.g. the precomposed 'क़' instead of 'क' + nukta)
+        # is encoded through its NFC form
+        tokens = _split_tokens(unicodedata.normalize("NFC", input_string), vocab)
     try:
         return [table[token] for token in tokens]
     except KeyError as e:

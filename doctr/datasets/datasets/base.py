@@ -9,7 +9,7 @@ import shutil
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Any, overload
+from typing import Any, NoReturn, overload
 
 from doctr.io.image import get_img_shape
 from doctr.utils import Sample, download_from_url
@@ -25,7 +25,8 @@ class _PackedSamples(Sequence):
     own copy (several GB with millions of samples). The bytes of a buffer are only read, and stay shared.
 
     It reads like a list (index, slice, iteration), and samples are added with `append` / `extend`. Each read returns a
-    new object: modifying it does not change the stored sample.
+    new object: modifying it does not change the stored sample. Stored samples cannot be replaced or removed: assign a
+    new list to `dataset.data` instead.
 
     Args:
         samples: the samples to store
@@ -61,6 +62,14 @@ class _PackedSamples(Sequence):
         if not 0 <= index < len(self):
             raise IndexError("sample index out of range")
         return pickle.loads(memoryview(self._buffer)[self._offsets[index] : self._offsets[index + 1]])
+
+    def _read_only(self, *args: Any) -> NoReturn:
+        raise TypeError(
+            "the samples of a dataset cannot be changed in place: add samples with `dataset.data.append` / "
+            "`dataset.data.extend`, or assign a new list to `dataset.data`"
+        )
+
+    __setitem__ = __delitem__ = __iadd__ = _read_only
 
     def __iter__(self) -> Iterator[Any]:
         for index in range(len(self)):

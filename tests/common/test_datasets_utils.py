@@ -48,6 +48,16 @@ def test_encode_string_unknown_char():
         utils.encode_string("abc", "xyz")
 
 
+def test_encode_string_nfc_fallback():
+    # A label with code points that are not in the vocab is encoded through its NFC form
+    vocab = "क\u093cख"
+    assert utils.encode_string("\u0958ख", vocab) == [0, 1, 2]
+    # A label already in the vocab is encoded as it is, even if the vocab is not NFC
+    assert utils.encode_string("\u0958", "\u0958") == [0]
+    with pytest.raises(ValueError):
+        utils.encode_string("\u095a", vocab)
+
+
 def test_encode_string_duplicate_vocab_chars():
     # Duplicated characters map to their first occurrence, like str.index
     assert utils.encode_string("aba", "aba") == [0, 1, 0]

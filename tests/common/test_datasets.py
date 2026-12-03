@@ -123,6 +123,16 @@ def test_packed_samples(mock_image_path):
     assert isinstance(ds.data, _PackedSamples) and len(ds) == 2
     assert np.array_equal(ds[1].target, np.array([1]))
 
+    # Stored samples cannot be changed in place
+    for change in (
+        lambda: ds.data.__setitem__(0, ds.data[1]),
+        lambda: ds.data.__delitem__(0),
+        lambda: ds.data.__iadd__([ds.data[1]]),
+    ):
+        with pytest.raises(TypeError, match="cannot be changed in place"):
+            change()
+    assert len(ds) == 2
+
 
 def test_abstractdataset(mock_image_path):
     with pytest.raises(ValueError):
