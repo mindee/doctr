@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from collections.abc import Sequence as SequenceType
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any, TypeVar
 
 import numpy as np
 from PIL import Image
@@ -19,9 +19,6 @@ from doctr.io.image import get_img_shape
 from doctr.utils.geometry import convert_to_relative_coords, extract_crops, extract_rcrops
 
 from .vocabs import VOCABS
-
-if TYPE_CHECKING:
-    import torch
 
 __all__ = [
     "translate",
@@ -35,7 +32,7 @@ __all__ = [
     "convert_target_to_relative",
 ]
 
-ImageTensor = TypeVar("ImageTensor", bound="torch.Tensor")
+ImageTensor = TypeVar("ImageTensor")
 
 
 def translate(
@@ -262,10 +259,12 @@ def convert_target_to_relative(
     Returns:
         The image and the target in relative coordinates
     """
+    # The image is a tensor of the framework
+    img_shape = get_img_shape(img)  # ty: ignore[invalid-argument-type]
     if isinstance(target, np.ndarray):
-        target = convert_to_relative_coords(target, get_img_shape(img))
+        target = convert_to_relative_coords(target, img_shape)
     else:
-        target["boxes"] = convert_to_relative_coords(target["boxes"], get_img_shape(img))
+        target["boxes"] = convert_to_relative_coords(target["boxes"], img_shape)
     return img, target
 
 
