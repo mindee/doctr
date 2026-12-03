@@ -67,7 +67,7 @@ class IC13(AbstractDataset):
                 f"unable to locate {label_folder if not os.path.exists(label_folder) else img_folder}"
             )
 
-        self.data: list[tuple[Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         np_dtype = np.float32
 
         img_names = os.listdir(img_folder)
@@ -103,8 +103,9 @@ class IC13(AbstractDataset):
                 crops = crop_bboxes_from_image(img_path=img_path, geoms=box_targets)
                 for crop, label in zip(crops, labels):
                     if " " not in label:
-                        self.data.append((crop, label))
+                        samples.append((crop, label))
             elif detection_task:
-                self.data.append((img_path, box_targets))
+                samples.append((img_path, box_targets))
             else:
-                self.data.append((img_path, dict(boxes=box_targets, labels=labels)))
+                samples.append((img_path, dict(boxes=box_targets, labels=labels)))
+        self.data = samples

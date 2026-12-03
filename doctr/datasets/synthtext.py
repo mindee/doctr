@@ -71,7 +71,7 @@ class SynthText(VisionDataset):
             )
 
         self.train = train
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         np_dtype = np.float32
 
         # Load mat data
@@ -132,9 +132,11 @@ class SynthText(VisionDataset):
                             tmp_img.save(os.path.join(reco_folder_path, f"{reco_images_counter}.png"))
                             reco_images_counter += 1
             elif detection_task:
-                self.data.append((img_path[0], np.asarray(word_boxes, dtype=np_dtype)))
+                samples.append((img_path[0], np.asarray(word_boxes, dtype=np_dtype)))
             else:
-                self.data.append((img_path[0], dict(boxes=np.asarray(word_boxes, dtype=np_dtype), labels=labels)))
+                samples.append((img_path[0], dict(boxes=np.asarray(word_boxes, dtype=np_dtype), labels=labels)))
+
+        self.data = samples
 
         if recognition_task:
             self._read_from_folder(reco_folder_path)

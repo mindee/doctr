@@ -74,7 +74,7 @@ class WILDRECEIPT(AbstractDataset):
         tmp_root = img_folder
         self.train = train
         np_dtype = np.float32
-        self.data: list[tuple[str | Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[str | Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
 
         with open(label_path, "r") as file:
             data = file.read()
@@ -114,15 +114,16 @@ class WILDRECEIPT(AbstractDataset):
                 )
                 for crop, label in zip(crops, list(text_targets)):
                     if label and " " not in label:
-                        self.data.append((crop, label))
+                        samples.append((crop, label))
             elif detection_task:
-                self.data.append((img_path, np.asarray(box_targets, dtype=int).clip(min=0)))
+                samples.append((img_path, np.asarray(box_targets, dtype=int).clip(min=0)))
             else:
-                self.data.append((
+                samples.append((
                     img_path,
                     dict(boxes=np.asarray(box_targets, dtype=int).clip(min=0), labels=list(text_targets)),
                 ))
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"
