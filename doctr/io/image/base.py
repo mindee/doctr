@@ -109,8 +109,8 @@ def read_img_as_numpy(
         if not Path(file).is_file():
             raise FileNotFoundError(f"unable to access {file}")
         content = Path(file).read_bytes()
-    elif isinstance(file, bytes):
-        content = file
+    elif isinstance(file, (bytes, bytearray, memoryview)):
+        content = bytes(file)
     else:
         raise TypeError("unsupported object type for argument 'file'")
 
