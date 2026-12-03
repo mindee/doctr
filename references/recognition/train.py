@@ -62,15 +62,20 @@ def _scaler():
     return torch.amp.GradScaler("cuda", enabled=AMP_DTYPE == torch.float16)
 
 
-def train_transforms(input_size: int) -> Compose:
-    """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end."""
+def train_transforms(input_size: int, inversion_p: float = 0.1) -> Compose:
+    """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end.
+
+    Args:
+        input_size: height of the model input
+        inversion_p: probability to invert the colors (0.9 for the synthetic words, drawn white on black)
+    """
     size = (input_size, 4 * input_size)
     return Compose([
         # Fit the crop into (H, 4H) without padding: the augmentations work at the scale the model sees, and only on
         # the crop
         T.Resize(size, preserve_aspect_ratio=True, pad=False),
         # Colors
-        T.RandomApply(T.ColorInversion(), 0.1),
+        T.RandomApply(T.ColorInversion(), inversion_p),
         T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
         T.RandomColorCast(max_gain=0.1, p=0.2),
         T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
@@ -90,7 +95,7 @@ def train_transforms(input_size: int) -> Compose:
             0.3,
         ),
         # A page scanned at low resolution (after its blur / noise), upscaled back to the input size by the final resize
-        T.RandomLowResolution(height_range=(12, input_size - 6), p=0.2),
+        T.RandomLowResolution(height_range=(min(12, input_size - 6), input_size - 6), p=0.2),
         # Pads with zeros
         T.Resize(size, preserve_aspect_ratio=True),
     ])
@@ -461,7 +466,7 @@ def main(args):
             max_chars=args.max_chars,
             num_samples=args.train_samples * len(vocab),
             font_family=fonts,
-            img_transforms=train_transforms(args.input_size),
+            img_transforms=train_transforms(args.input_size, inversion_p=0.9),
         )
     if distributed:
         sampler = DistributedSampler(train_set, rank=rank, shuffle=True, drop_last=True)
