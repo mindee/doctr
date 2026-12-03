@@ -52,7 +52,7 @@ class LayoutDataset(AbstractDataset):
         with open(label_path, "rb") as f:
             labels = json.load(f)
 
-        self.data: list[tuple[str, tuple[np.ndarray, list[str]]]] = []
+        self.data = []
         np_dtype = np.float32
 
         for img_name, label in labels.items():

@@ -71,7 +71,7 @@ class FUNSD(VisionDataset):
 
         # # list images
         tmp_root = os.path.join(self.root, subfolder, "images")
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         for img_path in tqdm(
             iterable=os.listdir(tmp_root), desc="Preparing and Loading FUNSD", total=len(os.listdir(tmp_root))
         ):

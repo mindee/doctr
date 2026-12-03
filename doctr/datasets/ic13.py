@@ -67,7 +67,7 @@ class IC13(AbstractDataset):
                 f"unable to locate {label_folder if not os.path.exists(label_folder) else img_folder}"
             )
 
-        self.data: list[tuple[Path | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         np_dtype = np.float32
 
         img_names = os.listdir(img_folder)

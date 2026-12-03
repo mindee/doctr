@@ -74,7 +74,7 @@ class SROIE(VisionDataset):
         self.train = train
 
         tmp_root = os.path.join(self.root, "images")
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         np_dtype = np.float32
 
         for img_path in tqdm(

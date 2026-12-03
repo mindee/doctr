@@ -5,7 +5,6 @@
 
 import json
 import os
-from pathlib import Path
 from typing import Any
 
 from .datasets import AbstractDataset
@@ -36,7 +35,7 @@ class RecognitionDataset(AbstractDataset):
     ) -> None:
         super().__init__(img_folder, **kwargs)
 
-        self.data: list[tuple[str, str]] = []
+        self.data = []
         with open(labels_path, encoding="utf-8") as f:
             labels = json.load(f)
 
@@ -47,10 +46,9 @@ class RecognitionDataset(AbstractDataset):
             self.data.append((img_name, label))
 
     def merge_dataset(self, ds: AbstractDataset) -> None:
-        # Update data with new root for self (absolute paths, a relative one would be read from the new root)
-        self.data = [(str(Path(self.root).absolute().joinpath(img_path)), label) for img_path, label in self.data]
-        # Define new root
-        self.root = Path("/")
-        # Merge with ds data
-        for img_path, label in ds.data:
-            self.data.append((str(Path(ds.root).absolute().joinpath(img_path)), label))
+        """Append the samples of another dataset (the image paths become absolute)
+
+        Args:
+            ds: the dataset to merge
+        """
+        self._merge_samples(ds)

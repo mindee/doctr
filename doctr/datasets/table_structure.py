@@ -65,7 +65,7 @@ class TableStructureDataset(AbstractDataset):
         with open(label_path, "rb") as f:
             labels = json.load(f)
 
-        self.data: list[tuple[str, dict[str, np.ndarray]]] = []
+        self.data = []
         for img_name, label in labels.items():
             img_path = os.path.join(self.root, img_name)
 

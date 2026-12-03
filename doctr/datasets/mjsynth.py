@@ -87,7 +87,7 @@ class MJSynth(AbstractDataset):
         if not os.path.exists(label_path) or not os.path.exists(img_folder):
             raise FileNotFoundError(f"unable to locate {label_path if not os.path.exists(label_path) else img_folder}")
 
-        self.data: list[tuple[str, str]] = []
+        self.data = []
         self.train = train
 
         with open(label_path) as f:

@@ -4,7 +4,6 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import os
-from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -46,7 +45,8 @@ class AbstractDataset(_AbstractDataset):
             else read_img_as_tensor(os.path.join(self.root, img_name), dtype=torch.float32)
         )
 
-        return img, deepcopy(target)
+        # Each read of `self.data` returns a new target: the transforms can modify it in place
+        return img, target
 
     @staticmethod
     def collate_fn(

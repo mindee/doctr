@@ -5,7 +5,6 @@
 
 import json
 import os
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -490,7 +489,7 @@ class FontStyleDataset(AbstractDataset):
         with open(labels_path, encoding="utf-8") as f:
             labels = json.load(f)
 
-        self.data: list[tuple[str, np.ndarray]] = []
+        self.data = []
         for img_name, label in labels.items():
             if not os.path.exists(os.path.join(self.root, img_name)):
                 raise FileNotFoundError(f"unable to locate {os.path.join(self.root, img_name)}")
@@ -501,10 +500,9 @@ class FontStyleDataset(AbstractDataset):
             self.data.append((img_name, target))
 
     def merge_dataset(self, ds: AbstractDataset) -> None:
-        # Update data with new root for self (absolute paths, a relative one would be read from the new root)
-        self.data = [(str(Path(self.root).absolute().joinpath(img_path)), label) for img_path, label in self.data]
-        # Define new root
-        self.root = Path("/")
-        # Merge with ds data
-        for img_path, label in ds.data:
-            self.data.append((str(Path(ds.root).absolute().joinpath(img_path)), label))
+        """Append the samples of another dataset (the image paths become absolute)
+
+        Args:
+            ds: the dataset to merge
+        """
+        self._merge_samples(ds)

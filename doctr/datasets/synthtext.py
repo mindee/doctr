@@ -71,7 +71,7 @@ class SynthText(VisionDataset):
             )
 
         self.train = train
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         np_dtype = np.float32
 
         # Load mat data

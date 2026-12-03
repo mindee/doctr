@@ -74,7 +74,7 @@ class CORD(VisionDataset):
 
         # list images
         tmp_root = os.path.join(self.root, "image")
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         self.train = train
         np_dtype = np.float32
         for img_path in tqdm(

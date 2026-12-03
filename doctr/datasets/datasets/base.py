@@ -4,10 +4,12 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import os
+import pickle
 import shutil
-from collections.abc import Callable
+from array import array
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from doctr.io.image import get_img_shape
 from doctr.utils import Sample, download_from_url
@@ -15,8 +17,57 @@ from doctr.utils import Sample, download_from_url
 __all__ = ["_AbstractDataset", "_VisionDataset"]
 
 
+class _PackedSamples(Sequence):
+    """List-like storage of the samples of a dataset, pickled into a single byte buffer.
+
+    A list of Python objects is copied into every DataLoader worker: a worker updates the reference count of each
+    sample it reads, which writes to the memory pages of the list (copy-on-write), so that each worker ends up with its
+    own copy (several GB with millions of samples). The bytes of a buffer are only read, and stay shared.
+
+    It reads like a list (index, slice, iteration), and samples are added with `append` / `extend`. Each read returns a
+    new object: modifying it does not change the stored sample.
+
+    Args:
+        samples: the samples to store
+    """
+
+    def __init__(self, samples: Iterable[Any] = ()) -> None:
+        self._buffer = bytearray()
+        self._offsets = array("q", [0])
+        self.extend(samples)
+
+    def append(self, sample: Any) -> None:
+        self._buffer += pickle.dumps(sample, protocol=pickle.HIGHEST_PROTOCOL)
+        self._offsets.append(len(self._buffer))
+
+    def extend(self, samples: Iterable[Any]) -> None:
+        for sample in samples:
+            self.append(sample)
+
+    def __len__(self) -> int:
+        return len(self._offsets) - 1
+
+    @overload
+    def __getitem__(self, index: int) -> Any: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[Any]: ...
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if not 0 <= index < len(self):
+            raise IndexError("sample index out of range")
+        return pickle.loads(memoryview(self._buffer)[self._offsets[index] : self._offsets[index + 1]])
+
+    def __iter__(self) -> Iterator[Any]:
+        for index in range(len(self)):
+            yield self[index]
+
+
 class _AbstractDataset:
-    data: list[Any] = []
     _pre_transforms: Callable[[Any, Any], tuple[Any, Any]] | None = None
 
     def __init__(
@@ -34,6 +85,27 @@ class _AbstractDataset:
         self.sample_transforms = sample_transforms
         self._pre_transforms = pre_transforms
         self._get_img_shape = get_img_shape
+
+    @property
+    def data(self) -> _PackedSamples:
+        """The (image, target) samples of the dataset, shared by the DataLoader workers instead of copied into each"""
+        if "_samples" not in self.__dict__:
+            self._samples = _PackedSamples()
+        return self._samples
+
+    @data.setter
+    def data(self, samples: Iterable[Any]) -> None:
+        self._samples = samples if isinstance(samples, _PackedSamples) else _PackedSamples(samples)
+
+    def _merge_samples(self, ds: "_AbstractDataset") -> None:
+        """Append the samples of another dataset of image files: the image paths become absolute and the root '/'"""
+        if Path(self.root) != Path("/"):
+            # Once: our own paths become absolute (a relative one would be read from the new root)
+            root = Path(self.root).absolute()
+            self.data = [(str(root.joinpath(img_path)), target) for img_path, target in self.data]
+            self.root = Path("/")
+        root = Path(ds.root).absolute()
+        self.data.extend((str(root.joinpath(img_path)), target) for img_path, target in ds.data)
 
     def __len__(self) -> int:
         return len(self.data)

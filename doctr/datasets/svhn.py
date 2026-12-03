@@ -72,7 +72,7 @@ class SVHN(VisionDataset):
             )
 
         self.train = train
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        self.data = []
         np_dtype = np.float32
 
         tmp_root = os.path.join(self.root, "train" if train else "test")
