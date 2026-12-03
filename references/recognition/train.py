@@ -66,7 +66,9 @@ def train_transforms(input_size: int) -> Compose:
     """Augmentations of the training crops, applied to the crop fitted to (H, 4H) and padded at the end.
 
     The synthetic crops already carry the degradations of a document (blur, noise, JPEG, perspective) within a
-    legibility budget: at most one more degradation is drawn per crop, so that the text stays readable.
+    legibility budget: at most one more degradation is drawn per crop, so that the text stays readable. A lower
+    resolution is drawn on its own: words on pages scanned at 100-150 dpi are only 10-14 px high (37% of the FUNSD
+    words are below 14 px). It stops at 12 px, where most crops stay readable; smaller text comes from the data.
     """
     size = (input_size, 4 * input_size)
     return Compose([
@@ -90,11 +92,11 @@ def train_transforms(input_size: int) -> Compose:
                 T.GaussianBlur(sigma=(0.3, 1.0)),
                 T.GaussianNoise(mean=0, std=0.06),
                 T.JPEGCompression(quality_range=(30, 80), p=1),
-                # upscaled back to the input size by the final resize
-                T.RandomLowResolution(height_range=(input_size // 2, input_size - 6), p=1),
             ]),
             0.3,
         ),
+        # A page scanned at low resolution (after its blur / noise), upscaled back to the input size by the final resize
+        T.RandomLowResolution(height_range=(12, input_size - 6), p=0.2),
         # Pads with zeros
         T.Resize(size, preserve_aspect_ratio=True),
     ])
