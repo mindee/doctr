@@ -566,14 +566,22 @@
     <span class="k">return</span> <span class="n">cv2</span><span class="o">.</span><span class="n">bitwise_not</span><span class="p">(</span><span class="n">rgb</span><span class="p">,</span> <span class="n">dst</span><span class="o">=</span><span class="n">rgb</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_decode_transparent_img</span><span class="p">(</span><span class="n">content</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Decode an image with transparency over a white background, in RGB order (None if it has no transparency)"""</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_decode_with_pillow</span><span class="p">(</span><span class="n">content</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">only_transparent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Decode an image with Pillow in RGB order, with transparency over a white background</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        content: the bytes of the image file</span>
+<span class="sd">        only_transparent: whether to leave an image without transparency (None) to OpenCV</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        the image as a numpy array of shape H x W x 3, or None if it is not decoded</span>
+<span class="sd">    """</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">with</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">content</span><span class="p">))</span> <span class="k">as</span> <span class="n">pil_img</span><span class="p">:</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">pil_img</span><span class="o">.</span><span class="n">has_transparency_data</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">only_transparent</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">pil_img</span><span class="o">.</span><span class="n">has_transparency_data</span><span class="p">:</span>
                 <span class="k">return</span> <span class="kc">None</span>
             <span class="k">return</span> <span class="n">_pil_to_rgb_array</span><span class="p">(</span><span class="n">pil_img</span><span class="p">)</span>
-    <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="n">Image</span><span class="o">.</span><span class="n">DecompressionBombError</span><span class="p">):</span>  <span class="c1"># left to OpenCV</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="n">Image</span><span class="o">.</span><span class="n">DecompressionBombError</span><span class="p">):</span>
         <span class="k">return</span> <span class="kc">None</span>
 
 
@@ -606,10 +614,14 @@
     <span class="k">else</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"unsupported object type for argument 'file'"</span><span class="p">)</span>
 
-    <span class="n">img</span> <span class="o">=</span> <span class="n">_decode_transparent_img</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+    <span class="n">img</span> <span class="o">=</span> <span class="n">_decode_with_pillow</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">only_transparent</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">is_rgb</span> <span class="o">=</span> <span class="n">img</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">img</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imdecode</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">),</span> <span class="n">cv2</span><span class="o">.</span><span class="n">IMREAD_COLOR</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># A format OpenCV does not decode (TGA, PCX, SGI, PSD, ...) or only in some builds (JPEG 2000)</span>
+        <span class="n">img</span> <span class="o">=</span> <span class="n">_decode_with_pillow</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+        <span class="n">is_rgb</span> <span class="o">=</span> <span class="n">img</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
 
     <span class="c1"># Validity check</span>
     <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
