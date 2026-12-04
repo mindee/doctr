@@ -159,7 +159,7 @@ def _reading_order_signature(page: "Page", direction: str) -> tuple[Any, ...]:
 def _store_reading_order(page: "Page", signature: tuple[Any, ...], result: tuple[Any, ...]) -> None:
     """Memoize a reading-order result on the page, ignoring pages that reject attribute assignment."""
     try:
-        page._reading_order_cache = (signature, result)  # type: ignore[attr-defined]
+        page._reading_order_cache = (signature, result)
     except AttributeError:  # pragma: no cover
         pass
 
@@ -1268,7 +1268,7 @@ def _resolve_hocr_language(language: dict[str, Any]) -> str:
     return lang_value if isinstance(lang_value, str) and len(lang_value) > 0 else "en"
 
 
-def _hocr_bbox(geometry: BoundingBox, width: int, height: int) -> str:
+def _hocr_bbox(geometry: BoundingBox | np.ndarray, width: int, height: int) -> str:
     """Format a relative straight bounding box as an absolute hOCR `bbox` property string.
 
     Args:
@@ -1286,7 +1286,7 @@ def _hocr_bbox(geometry: BoundingBox, width: int, height: int) -> str:
     )
 
 
-def _hocr_text_size(geometry: BoundingBox, height: int, dpi: int = 72) -> tuple[int, int]:
+def _hocr_text_size(geometry: BoundingBox | np.ndarray, height: int, dpi: int = 72) -> tuple[int, int]:
     """Estimate the hOCR `x_size` and `x_fsize` properties from the height of a relative bounding box.
 
     Args:
@@ -1347,7 +1347,7 @@ class XMLExporter:
         SubElement(
             head,
             "meta",
-            attrib={"name": "ocr-system", "content": f"python-doctr {doctr.__version__}"},  # type: ignore[attr-defined]
+            attrib={"name": "ocr-system", "content": f"python-doctr {doctr.__version__}"},
         )
         SubElement(head, "meta", attrib={"name": "ocr-capabilities", "content": self.ocr_capabilities})
         return root, SubElement(root, "body")
@@ -1370,7 +1370,7 @@ class XMLExporter:
         """
         if len(table.geometry) != 2 or any(len(cell.geometry) != 2 for cell in table.cells):
             raise TypeError("XML export is only available for straight bounding boxes for now.")
-        table_bbox = _hocr_bbox(table.geometry, width, height)  # type: ignore[arg-type]
+        table_bbox = _hocr_bbox(table.geometry, width, height)
         table_div = SubElement(
             page_div, "div", attrib={"class": "ocr_carea", "id": f"table_{table_count}", "title": table_bbox}
         )
@@ -1619,8 +1619,8 @@ class XMLExporter:
             for prediction in ordered:
                 if len(prediction.geometry) != 2:
                     raise TypeError("XML export is only available for straight bounding boxes for now.")
-                prediction_bbox = _hocr_bbox(prediction.geometry, width, height)  # type: ignore[arg-type]
-                x_size, x_fsize = _hocr_text_size(prediction.geometry, height, dpi)  # type: ignore[arg-type]
+                prediction_bbox = _hocr_bbox(prediction.geometry, width, height)
+                x_size, x_fsize = _hocr_text_size(prediction.geometry, height, dpi)
                 prediction_div = SubElement(
                     page_div,
                     "div",
@@ -1694,6 +1694,7 @@ class PageExportsMixin:
         page: np.ndarray
         blocks: list["Block"]
         page_idx: int
+        _reading_order_cache: tuple[Any, ...]
         dimensions: tuple[int, int]
         orientation: dict[str, Any]
         language: dict[str, Any]

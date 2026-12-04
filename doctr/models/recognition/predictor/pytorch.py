@@ -80,7 +80,7 @@ class RecognitionPredictor(nn.Module):
     @torch.inference_mode()
     def _predict(
         self,
-        crops: Sequence[np.ndarray],
+        crops: list[np.ndarray] | np.ndarray,
         **kwargs: Any,
     ) -> list[tuple[str, float]]:
         if len(crops) == 0:
@@ -98,7 +98,7 @@ class RecognitionPredictor(nn.Module):
         remapped = False
         if self.split_wide_crops:
             new_crops, crop_map, remapped = split_crops(
-                crops,  # type: ignore[arg-type]
+                crops,
                 self.critical_ar,
                 self.target_ar,
                 self.overlap_ratio,
@@ -125,14 +125,14 @@ class RecognitionPredictor(nn.Module):
 
         return out
 
-    def _read(self, crops: Sequence[np.ndarray], **kwargs: Any) -> list[tuple[str, float]]:
+    def _read(self, crops: list[np.ndarray] | np.ndarray, **kwargs: Any) -> list[tuple[str, float]]:
         """Read the character sequence of each crop, as is"""
         # Resize & batch them
-        processed_batches = self.pre_processor(crops)  # type: ignore[arg-type]
+        processed_batches = self.pre_processor(crops)
 
         # Forward it
         _params = next(self.model.parameters())
-        self.model, processed_batches = set_device_and_dtype(  # type: ignore[assignment]
+        self.model, processed_batches = set_device_and_dtype(
             self.model, processed_batches, _params.device, _params.dtype
         )
         raw = [self.model(batch, return_preds=True, **kwargs)["preds"] for batch in processed_batches]

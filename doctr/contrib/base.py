@@ -44,9 +44,12 @@ class _BasePredictor:
         requires_package("onnxruntime", "`.contrib` module requires `onnxruntime` to be installed.")
         import onnxruntime as ort
 
-        if not url and not model_path:
+        if model_path:
+            onnx_model_path = model_path
+        elif url:
+            onnx_model_path = str(download_from_url(url, cache_subdir="models", **kwargs))
+        else:
             raise ValueError("You must provide either a url or a model_path")
-        onnx_model_path = model_path if model_path else str(download_from_url(url, cache_subdir="models", **kwargs))  # type: ignore[arg-type]
         return ort.InferenceSession(onnx_model_path, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
 
     def preprocess(self, img: np.ndarray) -> np.ndarray:

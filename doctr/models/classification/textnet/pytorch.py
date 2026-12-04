@@ -56,7 +56,7 @@ class TextNet(nn.Sequential):
 
     def __init__(
         self,
-        stages: list[dict[str, list[int]]],
+        stages: list[dict[str, list[Any]]],
         input_shape: tuple[int, int, int] = (3, 32, 32),
         num_classes: int = 1000,
         include_top: bool = True,
@@ -68,7 +68,7 @@ class TextNet(nn.Sequential):
             ),
             *[
                 nn.Sequential(*[
-                    FASTConvLayer(**params)  # type: ignore[arg-type]
+                    FASTConvLayer(**params)
                     for params in [{key: stage[key][i] for key in stage} for i in range(len(stage["in_channels"]))]
                 ])
                 for stage in stages

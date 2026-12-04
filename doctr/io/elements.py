@@ -11,7 +11,7 @@ import numpy as np
 
 from doctr.file_utils import requires_package
 from doctr.io.exporters import DocumentExportsMixin, KIEPageExportsMixin, PageExportsMixin, to_json_safe
-from doctr.utils.common_types import BoundingBox
+from doctr.utils.common_types import BoundingBox, Polygon4P
 from doctr.utils.geometry import resolve_enclosing_bbox, resolve_enclosing_rbbox
 from doctr.utils.reconstitution import synthesize_kie_page, synthesize_page
 from doctr.utils.repr import NestedObject
@@ -66,13 +66,6 @@ def _set_page_image(self: Any, image: PageImage) -> None:
     # Drop the legacy entry of a page unpickled from a previous release, so that it cannot shadow the new image
     self.__dict__.pop("page", None)
     self._page = image
-
-
-_page_image_property = property(
-    _get_page_image,
-    _set_page_image,
-    doc="the page image as a numpy array (decoded on access when the page was predicted from a lazy page source)",
-)
 
 
 def _reading_order(a: "TableCell", b: "TableCell") -> int:
@@ -151,7 +144,7 @@ class Word(Element):
         self,
         value: str,
         confidence: float,
-        geometry: BoundingBox | np.ndarray,
+        geometry: BoundingBox | Polygon4P | np.ndarray,
         objectness_score: float,
         crop_orientation: dict[str, Any],
         font_style: dict[str, dict[str, Any]] | None = None,
@@ -456,7 +449,7 @@ class Line(Element):
         if geometry is None:
             # Check whether this is a rotated or straight box
             box_resolution_fn = resolve_enclosing_rbbox if len(words[0].geometry) == 4 else resolve_enclosing_bbox
-            geometry = box_resolution_fn([w.geometry for w in words])  # type: ignore[misc]
+            geometry = box_resolution_fn([w.geometry for w in words])
 
         super().__init__(words=words)
         self.geometry = geometry
@@ -527,7 +520,7 @@ class Block(Element):
             # Check whether this is a rotated or straight box (geometries read back from an export are lists)
             first_geometry = lines[0].geometry if lines else artefacts[0].geometry
             box_resolution_fn = resolve_enclosing_rbbox if len(first_geometry) == 4 else resolve_enclosing_bbox
-            geometry = box_resolution_fn(line_boxes + artefact_boxes)  # type: ignore
+            geometry = box_resolution_fn(line_boxes + artefact_boxes)
 
         super().__init__(lines=lines, artefacts=artefacts)
         self.geometry = geometry
@@ -569,7 +562,14 @@ class Page(PageExportsMixin, Element):
     tables: list[Table] = []
     formulas: list[Formula] = []
 
-    page = _page_image_property
+    @property
+    def page(self) -> np.ndarray:
+        """The page image as a numpy array (decoded on access when the page was predicted from a lazy page source)"""
+        return _get_page_image(self)
+
+    @page.setter
+    def page(self, image: PageImage) -> None:
+        _set_page_image(self, image)
 
     def __init__(
         self,
@@ -663,7 +663,14 @@ class KIEPage(KIEPageExportsMixin, Element):
     predictions: dict[str, list[Prediction]] = {}
     layout: list[LayoutElement] = []
 
-    page = _page_image_property
+    @property
+    def page(self) -> np.ndarray:
+        """The page image as a numpy array (decoded on access when the page was predicted from a lazy page source)"""
+        return _get_page_image(self)
+
+    @page.setter
+    def page(self, image: PageImage) -> None:
+        _set_page_image(self, image)
 
     def __init__(
         self,
@@ -787,10 +794,11 @@ class KIEDocument(Document):
 
     _children_names: list[str] = ["pages"]
     _page_cls: Any = KIEPage
-    pages: list[KIEPage] = []  # type: ignore[assignment]
+    # A KIE document holds KIE pages only (a narrower list than the one of `Document`)
+    pages: list[KIEPage] = []  # ty: ignore[incompatible-attribute-override]
 
     def __init__(
         self,
         pages: list[KIEPage],
     ) -> None:
-        super().__init__(pages=pages)  # type: ignore[arg-type]
+        super().__init__(pages=pages)  # ty: ignore[invalid-argument-type]

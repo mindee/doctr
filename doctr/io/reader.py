@@ -6,7 +6,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Literal, TypeAlias, overload
+from typing import Any, Literal, TypeAlias, cast, overload
 
 import numpy as np
 
@@ -58,7 +58,8 @@ def _file_at(doc: ConcatSource, origins: list[AbstractFile | None], idx: int) ->
     """
     source_idx, page_idx = doc.locate(idx)
     source = doc.sources[source_idx]
-    return source.files[page_idx] if isinstance(source, ImageSource) else origins[source_idx]  # type: ignore[return-value]
+    # Only the sources of images have no input of their own
+    return source.files[page_idx] if isinstance(source, ImageSource) else cast(AbstractFile, origins[source_idx])
 
 
 def _materialize(source: PageSource) -> list[np.ndarray]:
