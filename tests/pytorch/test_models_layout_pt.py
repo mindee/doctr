@@ -89,18 +89,20 @@ def test_layout_models(arch_name, input_shape, train_mode, use_polygons):
         "lw_detr_m",
     ],
 )
-def test_layout_zoo(arch_name):
+@pytest.mark.parametrize("input_shape", [(1024, 1024), (1024, 724), (724, 1024)])  # square, portrait, landscape
+def test_layout_zoo(arch_name, input_shape, mock_payslip, resized_batch):
     # Model
-    predictor = layout.zoo.layout_predictor(arch_name, pretrained=False)
+    predictor = layout.zoo.layout_predictor(arch_name, pretrained=True)
     predictor.model.eval()
     # object check
     assert isinstance(predictor, LayoutPredictor)
-    input_tensor = np.random.rand(2, 1024, 1024, 3).astype(np.float32)
+    input_tensor = resized_batch(mock_payslip, input_shape)
     if torch.cuda.is_available():
         predictor.model.cuda()
 
     with torch.no_grad():
         out = predictor(input_tensor)
+        list_out = predictor(list(input_tensor))
     assert isinstance(out, list) and len(out) == 2
     assert all(isinstance(sample, dict) for sample in out)
     assert all("class_names" in sample and "boxes" in sample and "scores" in sample for sample in out)
@@ -110,6 +112,14 @@ def test_layout_zoo(arch_name):
     assert all(sample["boxes"].shape[1] == 4 for sample in out)
     assert all(len(sample["class_names"]) == len(sample["scores"]) == sample["boxes"].shape[0] for sample in out)
     assert all(all(isinstance(score, float) and 0 <= score <= 1 for score in sample["scores"]) for sample in out)
+    # The pages of an array give the same predictions as the same pages passed as a list, whatever their aspect ratio:
+    # both are padded alike, and the predictor removes this padding from the boxes (tolerance for non-deterministic
+    # GPU kernels)
+    assert all(len(sample["boxes"]) > 0 for sample in out)
+    for sample, list_sample in zip(out, list_out):
+        assert sample["class_names"] == list_sample["class_names"]
+        np.testing.assert_allclose(sample["boxes"], list_sample["boxes"], atol=1e-5)
+        np.testing.assert_allclose(sample["scores"], list_sample["scores"], atol=1e-5)
 
 
 def test_lw_detr_batched_loss_matches_per_set():

@@ -8,9 +8,9 @@ from doctr.models.preprocessor import PreProcessor
 @pytest.mark.parametrize(
     "batch_size, output_size, input_tensor, expected_batches, expected_value",
     [
-        [2, (128, 128), np.full((3, 256, 128, 3), 255, dtype=np.uint8), 1, 0.5],  # numpy uint8
-        [2, (128, 128), np.ones((3, 256, 128, 3), dtype=np.float32), 1, 0.5],  # numpy fp32
-        [2, (128, 128), np.ones((3, 256, 128, 3), dtype=np.float16), 1, 0.5],  # numpy fp16
+        [2, (128, 128), np.full((3, 256, 128, 3), 255, dtype=np.uint8), 2, 0.5],  # numpy uint8
+        [2, (128, 128), np.ones((3, 256, 128, 3), dtype=np.float32), 2, 0.5],  # numpy fp32
+        [2, (128, 128), np.ones((3, 256, 128, 3), dtype=np.float16), 2, 0.5],  # numpy fp16
         [2, (128, 128), [np.full((256, 128, 3), 255, dtype=np.uint8)] * 3, 2, 0.5],  # list of numpy uint8
         [2, (128, 128), [np.ones((256, 128, 3), dtype=np.float32)] * 3, 2, 0.5],  # list of numpy fp32
         [2, (128, 128), [np.ones((256, 128, 3), dtype=np.float16)] * 3, 2, 0.5],  # list of numpy fp16
@@ -94,3 +94,24 @@ def test_preprocessor_array_preserve_aspect_ratio(symmetric_pad):
     assert torch.equal(imgs[0], expected_imgs[0])
     assert masks[0].shape == (3, 64, 64) and torch.equal(masks[0], expected_masks[0])
     assert not masks[0].all()
+
+
+@pytest.mark.parametrize("page_shape", [(60, 60), (100, 40), (40, 100)])  # square, portrait, landscape
+@pytest.mark.parametrize("output_size", [(64, 64), (32, 128)])
+@pytest.mark.parametrize("preserve_aspect_ratio, symmetric_pad", [(False, False), (True, False), (True, True)])
+def test_preprocessor_array_like_list(page_shape, output_size, preserve_aspect_ratio, symmetric_pad):
+    # The pages of an array are resized, padded and batched exactly like the same pages passed as a list
+    pages = np.random.default_rng(0).integers(0, 256, (5, *page_shape, 3), dtype=np.uint8)
+    processor = PreProcessor(
+        output_size,
+        batch_size=2,
+        preserve_aspect_ratio=preserve_aspect_ratio,
+        symmetric_pad=symmetric_pad,
+        return_padding_mask=True,
+    )
+    (imgs, masks), (expected_imgs, expected_masks) = processor(pages), processor(list(pages))
+    assert len(imgs) == len(masks) == len(expected_imgs) == 3
+    for img, mask, expected_img, expected_mask in zip(imgs, masks, expected_imgs, expected_masks):
+        # Contiguous like the stacked pages of a list: the model then computes exactly the same predictions
+        assert img.is_contiguous() and torch.equal(img, expected_img)
+        assert torch.equal(mask, expected_mask)

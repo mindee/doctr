@@ -91,7 +91,7 @@ def test_formulanet_custom_vocab():
         model(torch.rand((1, 3, 64, 128)), [r"\alpha"])
 
 
-def test_formula_zoo(mock_formula_image):
+def test_formula_zoo(mock_formula_image, resized_batch):
     predictor = formula_predictor("formulanet", pretrained=True, batch_size=2)
     assert isinstance(predictor, FormulaPredictor)
     # A formula with white margins, and a dark crop
@@ -106,6 +106,11 @@ def test_formula_zoo(mock_formula_image):
     # A real formula, with the margins of a layout region: read as it is
     (latex, confidence), *_ = predictor(DocumentFile.from_images([mock_formula_image]))
     assert isinstance(latex, str) and 0 <= confidence <= 1
+
+    # The crops of an array are read like the same crops passed as a list, whatever their aspect ratio
+    for shape in ((128, 128), (192, 96), (96, 384)):  # square, portrait, landscape
+        crops = resized_batch(mock_formula_image, shape)
+        assert predictor(crops) == predictor(list(crops))
 
     with pytest.raises(ValueError):
         predictor([np.zeros((32, 64), dtype=np.uint8)])
