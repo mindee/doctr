@@ -247,7 +247,7 @@ def test_documentbuilder_layout():
     # no regions -> empty layout
     page = doc_builder(*args).pages[0]
     assert page.layout == [] and page.export()["layout"] == []
-    # Rotated layout polygons (4, 2) are converted to a 4-point geometry
+    # Rotated layout polygons (4, 2) follow the word boxes: exported as their enclosing box with straight words
     rotated = {
         "boxes": np.array([[[0.1, 0.1], [0.4, 0.12], [0.39, 0.3], [0.09, 0.28]]], dtype=np.float32),
         "class_names": ["Table"],
@@ -255,7 +255,7 @@ def test_documentbuilder_layout():
     }
     region = doc_builder(*args, regions=[rotated]).pages[0].layout[0]
     assert region.type == "Table"
-    assert isinstance(region.geometry, tuple) and len(region.geometry) == 4
+    np.testing.assert_allclose(region.geometry, ((0.09, 0.1), (0.4, 0.3)), atol=1e-6)
 
     # 3 columns separated by gutters as narrow as the word gaps of the justified lines
     boxes, columns = [], []

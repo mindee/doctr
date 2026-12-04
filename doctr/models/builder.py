@@ -7,7 +7,7 @@
 import bisect
 import statistics
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from scipy.cluster.hierarchy import fclusterdata
@@ -27,7 +27,6 @@ from doctr.io.elements import (
     Word,
 )
 from doctr.models.table_structure.grid import assemble_page_table
-from doctr.utils.common_types import Polygon4P
 from doctr.utils.geometry import (
     estimate_page_angle,
     resolve_enclosing_bbox,
@@ -423,13 +422,13 @@ class DocumentBuilder(NestedObject):
 
         return blocks
 
-    def _build_layout_elements(self, regions: dict[str, Any] | None) -> list[LayoutElement]:
+    def _build_layout_elements(self, regions: dict[str, Any] | None, straight: bool) -> list[LayoutElement]:
         """Convert a raw layout prediction into exportable `LayoutElement` objects.
 
         Args:
             regions: a layout prediction `{"boxes": (R, 4) | (R, 4, 2), "class_names": [...], "scores": [...]}`
-                as returned by a `LayoutPredictor`, or None. Rotated polygons are exported as straight boxes if
-                `export_as_straight_boxes` is set.
+                as returned by a `LayoutPredictor`, or None
+            straight: whether to export the geometries as straight boxes (else as polygons), as the words of the page
 
         Returns:
             list of `LayoutElement` (empty if no layout was provided).
@@ -443,11 +442,11 @@ class DocumentBuilder(NestedObject):
 
         elements: list[LayoutElement] = []
         for box, cname, score in zip(boxes, class_names, scores):
-            if box.ndim == 2:  # rotated polygon (4, 2)
-                geometry: Any = self._export_geometry(box, self.export_as_straight_boxes)
-            else:  # straight (x1, y1, x2, y2)
-                geometry = ((float(box[0]), float(box[1])), (float(box[2]), float(box[3])))
-            elements.append(LayoutElement(layout_type=str(cname), confidence=float(score), geometry=geometry))
+            elements.append(
+                LayoutElement(
+                    layout_type=str(cname), confidence=float(score), geometry=self._export_geometry(box, straight)
+                )
+            )
         return elements
 
     def _build_tables(
@@ -456,6 +455,7 @@ class DocumentBuilder(NestedObject):
         word_preds: list[tuple[str, float]],
         page_table: dict[str, Any] | list[dict[str, Any]] | None,
         page_shape: tuple[int, int],
+        straight: bool,
     ) -> tuple[list[Table], np.ndarray]:
         """Build the tables of a page from their structure and the words of the page.
 
@@ -468,6 +468,7 @@ class DocumentBuilder(NestedObject):
                 may list the indices of their words (`"words"`, cf. `TablePredictor.predict_regions`), otherwise the
                 words are assigned to them
             page_shape: the (height, width) of the page
+            straight: whether to export the geometries as straight boxes (else as polygons), as the words of the page
 
         Returns:
             a tuple with the list of `Table` objects of the page (one per provided table) and a boolean mask of
@@ -475,8 +476,6 @@ class DocumentBuilder(NestedObject):
         """
         consumed = np.zeros(boxes.shape[0], dtype=bool)
         raw_tables = [] if page_table is None else [page_table] if isinstance(page_table, dict) else list(page_table)
-        # Geometries follow the word boxes: 2-point boxes for (N, 4), 4-point polygons for (N, 4, 2)
-        straight = boxes.ndim != 3
         tables: list[Table] = []
         for raw in raw_tables:
             if not raw or len(raw.get("cells", [])) == 0:
@@ -531,28 +530,36 @@ class DocumentBuilder(NestedObject):
         for raw in page_formulas or []:
             if not raw.get("value"):
                 continue
-            geom = np.asarray(raw["geometry"], dtype=np.float64)
-            if geom.ndim == 1:  # (xmin, ymin, xmax, ymax)
-                geom = np.array([[geom[0], geom[1]], [geom[2], geom[1]], [geom[2], geom[3]], [geom[0], geom[3]]])
             formulas.append(
                 Formula(
                     value=raw["value"],
                     confidence=float(raw["confidence"]),
-                    geometry=self._export_geometry(geom, straight or self.export_as_straight_boxes),
+                    geometry=self._export_geometry(raw["geometry"], straight),
                     objectness_score=None if raw.get("score") is None else float(raw["score"]),
                 )
             )
         return formulas
 
     @staticmethod
-    def _export_geometry(poly: np.ndarray, straight: bool) -> Any:
-        """Export a (4, 2) polygon as a straight 2-point box or as a 4-point polygon, with Python floats"""
+    def _export_geometry(geometry: Any, straight: bool) -> Any:
+        """Export a geometry as a straight 2-point box or as a 4-point polygon, with Python floats
+
+        Args:
+            geometry: a straight box `(xmin, ymin, xmax, ymax)` / `((xmin, ymin), (xmax, ymax))` or a (4, 2) polygon,
+                in relative coordinates
+            straight: whether to export a straight box (the box enclosing a polygon), else a polygon
+
+        Returns:
+            `((xmin, ymin), (xmax, ymax))` if `straight`, else the 4 points of the polygon
+        """
+        pts = np.asarray(geometry, dtype=np.float64).reshape(-1, 2)
         if straight:
-            return (
-                (float(poly[:, 0].min()), float(poly[:, 1].min())),
-                (float(poly[:, 0].max()), float(poly[:, 1].max())),
-            )
-        return tuple(tuple(float(c) for c in pt) for pt in poly.tolist())
+            (xmin, ymin), (xmax, ymax) = pts.min(axis=0), pts.max(axis=0)
+            return ((float(xmin), float(ymin)), (float(xmax), float(ymax)))
+        if len(pts) == 2:  # a straight box, exported as its polygon
+            (xmin, ymin), (xmax, ymax) = pts
+            pts = np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]])
+        return tuple((float(x), float(y)) for x, y in pts)
 
     def _build_blocks(
         self,
@@ -604,14 +611,9 @@ class DocumentBuilder(NestedObject):
         )
 
         def _word(idx: int) -> Word:
-            geometry = (
-                cast(Polygon4P, tuple(tuple(pt) for pt in boxes[idx].tolist()))
-                if boxes.ndim == 3
-                else ((boxes[idx, 0], boxes[idx, 1]), (boxes[idx, 2], boxes[idx, 3]))
-            )
             return Word(
                 *word_preds[idx],
-                geometry,
+                self._export_geometry(straight_or_rotated[idx], boxes.ndim != 3),
                 float(objectness_scores[idx]),
                 crop_orientations[idx],
                 font_styles[idx] if font_styles is not None else None,
@@ -766,8 +768,11 @@ class DocumentBuilder(NestedObject):
             _formulas,
             _font_styles,
         ):
+            # One decision for every geometry of the page: 2-point boxes if the words are straight boxes (straight
+            # pages, or `export_as_straight_boxes`), else 4-point polygons
+            straight = page_boxes.ndim != 3
             # Build the page tables and flag the words that belong to a table
-            page_tables, consumed = self._build_tables(page_boxes, word_preds, page_table, shape)
+            page_tables, consumed = self._build_tables(page_boxes, word_preds, page_table, shape, straight)
             if consumed.any():
                 # Remove the words assigned to a table from the regular blocks output
                 keep = ~consumed
@@ -778,7 +783,7 @@ class DocumentBuilder(NestedObject):
                 if word_font_styles is not None:
                     word_font_styles = [fs for fs, k in zip(word_font_styles, keep) if k]
 
-            page_layout = self._build_layout_elements(page_regions)
+            page_layout = self._build_layout_elements(page_regions, straight)
             page_blocks = self._build_blocks(
                 page_boxes,
                 loc_scores,
@@ -797,7 +802,7 @@ class DocumentBuilder(NestedObject):
                 language,
                 page_layout,
                 page_tables,
-                self._build_formulas(page_formulas, straight=page_boxes.ndim != 3),
+                self._build_formulas(page_formulas, straight),
             )
             if self.keep_reading_order:
                 self._apply_reading_order(_page)
@@ -906,7 +911,7 @@ class KIEDocumentBuilder(DocumentBuilder):
                 shape,
                 orientation,
                 language,
-                self._build_layout_elements(page_regions),
+                self._build_layout_elements(page_regions, all(b.ndim != 3 for b in page_boxes.values())),
             )
             for page, _idx, shape, page_boxes, loc_scores, word_preds, word_crop_orientations, orientation, language, page_regions, page_font_styles in zip(  # noqa: E501
                 pages,
@@ -960,16 +965,7 @@ class KIEDocumentBuilder(DocumentBuilder):
             Prediction(
                 value=word_preds[idx][0],
                 confidence=word_preds[idx][1],
-                geometry=cast(Polygon4P, tuple(tuple(pt) for pt in boxes[idx].tolist())),
-                objectness_score=float(objectness_scores[idx]),
-                crop_orientation=crop_orientations[idx],
-                font_style=font_styles[idx] if font_styles is not None else None,
-            )
-            if boxes.ndim == 3
-            else Prediction(
-                value=word_preds[idx][0],
-                confidence=word_preds[idx][1],
-                geometry=((boxes[idx, 0], boxes[idx, 1]), (boxes[idx, 2], boxes[idx, 3])),
+                geometry=self._export_geometry(boxes[idx] if boxes.ndim == 3 else boxes[idx, :4], boxes.ndim != 3),
                 objectness_score=float(objectness_scores[idx]),
                 crop_orientation=crop_orientations[idx],
                 font_style=font_styles[idx] if font_styles is not None else None,

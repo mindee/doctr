@@ -81,6 +81,12 @@ def _reading_order(a: "TableCell", b: "TableCell") -> int:
     return int(np.sign(delta))
 
 
+def _float_points(geometry: Any) -> Any:
+    """Convert a resolved geometry (a numpy array or points of numpy scalars) into points of Python floats, as the
+    geometries of the words"""
+    return tuple((float(x), float(y)) for x, y in np.asarray(geometry, dtype=np.float64).reshape(-1, 2))
+
+
 class Element(NestedObject):
     """Implements an abstract document element with exporting and text rendering capabilities"""
 
@@ -449,7 +455,7 @@ class Line(Element):
         if geometry is None:
             # Check whether this is a rotated or straight box
             box_resolution_fn = resolve_enclosing_rbbox if len(words[0].geometry) == 4 else resolve_enclosing_bbox
-            geometry = box_resolution_fn([w.geometry for w in words])
+            geometry = _float_points(box_resolution_fn([w.geometry for w in words]))
 
         super().__init__(words=words)
         self.geometry = geometry
@@ -520,7 +526,7 @@ class Block(Element):
             # Check whether this is a rotated or straight box (geometries read back from an export are lists)
             first_geometry = lines[0].geometry if lines else artefacts[0].geometry
             box_resolution_fn = resolve_enclosing_rbbox if len(first_geometry) == 4 else resolve_enclosing_bbox
-            geometry = box_resolution_fn(line_boxes + artefact_boxes)
+            geometry = _float_points(box_resolution_fn(line_boxes + artefact_boxes))
 
         super().__init__(lines=lines, artefacts=artefacts)
         self.geometry = geometry

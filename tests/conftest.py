@@ -117,6 +117,17 @@ def mock_formula_image(tmpdir_factory):
 
 
 @pytest.fixture(scope="session")
+def mock_document_page(tmpdir_factory):
+    # A made-up report page: a title, paragraphs, two display formulas, a table, a figure with captions and a footer
+    url = "https://github.com/mindee/doctr/releases/download/v1.2.0/document_example.png"
+    file = BytesIO(requests.get(url).content)
+    fn = str(tmpdir_factory.mktemp("data").join("mock_document_page.png"))
+    with open(fn, "wb") as f:
+        f.write(file.getbuffer())
+    return fn
+
+
+@pytest.fixture(scope="session")
 def mock_figure_page(mock_image_stream, tmpdir_factory):
     # A heading, two paragraphs and a captioned photograph in between
     page = Image.new("RGB", (1240, 1754), (255, 255, 255))

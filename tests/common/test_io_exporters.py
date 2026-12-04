@@ -889,10 +889,11 @@ def test_json_export():
     assert type(word["crop_orientation"]["value"]) is int
     assert exported["page_idx"] == 0 and type(exported["page_idx"]) is int
     assert exported["dimensions"] == (1000, 800) and all(type(dim) is int for dim in exported["dimensions"])
-    # Rotated lines / blocks expose their geometry as a numpy array, exported as nested tuples
+    # Rotated lines / blocks resolve their geometry as points of Python floats, like the words
     poly = np.asarray([[0.1, 0.1], [0.4, 0.1], [0.4, 0.2], [0.1, 0.2]], dtype=np.float32)
     rot_page = _page([elements.Line([elements.Word("rot", 0.9, poly, 0.8, _ORIENTATION)])])
-    assert isinstance(rot_page.blocks[0].geometry, np.ndarray)  # untouched in memory
+    geometry = rot_page.blocks[0].geometry
+    assert isinstance(geometry, tuple) and all(type(coord) is float for point in geometry for coord in point)
     rot_export = rot_page.export()
     assert isinstance(rot_export["blocks"][0]["geometry"], tuple)
     json.dumps(rot_export)
