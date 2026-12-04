@@ -21,13 +21,10 @@ repos:
       - id: ruff
         args: [ --fix ]
       - id: ruff-format
-  # The ty of the active environment, which checks `doctr` against the installed dependencies
-  - repo: local
+  # ty through `uv check`: the dependencies of pyproject.toml (+ the dev extra, as in the CI) are installed into an
+  # isolated environment, without a uv.lock or a .venv in the repository
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.1.0
     hooks:
       - id: ty
-        name: ty
-        entry: bash -c 'ty check --python "$(command -v python)"'
-        language: system
-        types: [python]
-        files: ^doctr/
-        pass_filenames: false
+        args: [--isolated, --extra=dev]
