@@ -1302,6 +1302,15 @@ def _hocr_text_size(geometry: BoundingBox | np.ndarray, height: int, dpi: int = 
     return x_size, int(round(x_size * 72 / dpi))
 
 
+# Characters that XML 1.0 does not allow in a document, not even as a character reference
+_XML_INVALID_CHARS = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(text: str) -> str:
+    """Remove the characters that make an XML document invalid, such as control characters"""
+    return _XML_INVALID_CHARS.sub("", text)
+
+
 def _hocr_font(word: Any, mark_up: bool = True) -> str:
     """The hOCR `x_font` property of a word (its closest font family), empty when the font style is not detected"""
     family = (getattr(word, "font_style", None) or {}).get("family", {}).get("value") if mark_up else None
@@ -1318,7 +1327,7 @@ def _set_hocr_word_text(word_div: ETElement, word: Any, mark_up: bool = True) ->
     for attribute, tag in (("bold", "strong"), ("italic", "em")):
         if (font_style.get(attribute) or {}).get("value"):
             parent = SubElement(parent, tag)
-    parent.text = word.value
+    parent.text = _xml_text(word.value)
 
 
 class XMLExporter:
@@ -1411,7 +1420,7 @@ class XMLExporter:
                         ),
                     },
                 )
-                cell_span.text = cell.value
+                cell_span.text = _xml_text(cell.value)
         return table_count + 1
 
     def _add_formula(self, page_div: ETElement, formula: "Formula", width: int, height: int, formula_count: int) -> int:
@@ -1444,7 +1453,7 @@ class XMLExporter:
                 "title": f"{bbox}; x_wconf {int(round(formula.confidence * 100))}",
             },
         )
-        math.text = formula.value
+        math.text = _xml_text(formula.value)
         return formula_count + 1
 
     def _add_figure(
