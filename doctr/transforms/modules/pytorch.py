@@ -5,6 +5,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import cast
 
 import numpy as np
 import torch
@@ -106,7 +107,7 @@ class Resize(T.Resize):
 
         return np.clip(target, 0, 1)
 
-    def forward(
+    def forward(  # ty: ignore[lost-keyword-for-regular-parameter]
         self,
         sample: Sample,
     ) -> Sample:
@@ -128,7 +129,7 @@ class Resize(T.Resize):
             # We can use with the regular resize
             img = super().forward(img)
 
-            if resize_mask:
+            if resize_mask and mask is not None:
                 mask = F.resize(
                     mask,
                     self.size,
@@ -152,14 +153,14 @@ class Resize(T.Resize):
             # Resize
             # Multiply before dividing: an exact size is not truncated by a float error (e.g. 32 / (32 / 99) < 99)
             if actual_ratio > target_ratio:
-                tmp_size = (self.size[0], max(int(self.size[0] * img.shape[-1] / img.shape[-2]), 1))
+                tmp_size = [self.size[0], max(int(self.size[0] * img.shape[-1] / img.shape[-2]), 1)]
             else:
-                tmp_size = (max(int(self.size[1] * img.shape[-2] / img.shape[-1]), 1), self.size[1])
+                tmp_size = [max(int(self.size[1] * img.shape[-2] / img.shape[-1]), 1), self.size[1]]
 
             # Scale image
             img = F.resize(img, tmp_size, self.interpolation, antialias=True)
 
-            if resize_mask:
+            if resize_mask and mask is not None:
                 mask = F.resize(
                     mask,
                     tmp_size,
@@ -349,7 +350,7 @@ class RandomHorizontalFlip(T.RandomHorizontalFlip):
             _target[..., 0] = 1 - target[..., 0]
         return _target
 
-    def forward(self, sample: Sample) -> Sample:
+    def forward(self, sample: Sample) -> Sample:  # ty: ignore[lost-keyword-for-regular-parameter]
         if torch.rand(1) < self.p:
             img = F.hflip(sample.image)
             mask = F.hflip(sample.mask) if sample.mask is not None else None
@@ -714,7 +715,7 @@ class JPEGCompression(torch.nn.Module):
         img = sample.image
         quality = int(torch.randint(self.quality_range[0], self.quality_range[1] + 1, (1,)))
         as_uint8 = img if img.dtype == torch.uint8 else (img * 255).round().clamp(0, 255).to(torch.uint8)
-        out = decode_jpeg(encode_jpeg(as_uint8.cpu(), quality=quality)).to(img.device)
+        out = cast(torch.Tensor, decode_jpeg(encode_jpeg(as_uint8.cpu(), quality=quality))).to(img.device)
         return sample.replace(image=out if img.dtype == torch.uint8 else out.to(img.dtype) / 255)
 
     def extra_repr(self) -> str:

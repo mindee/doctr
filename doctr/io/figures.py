@@ -81,7 +81,7 @@ def picture_regions(page: "Page") -> list["LayoutElement"]:
     # A region is nested when half of it lies in a larger region (or in an earlier one of the same area)
     rank = np.empty(len(regions), dtype=int)
     rank[np.argsort(-areas, kind="stable")] = np.arange(len(regions))
-    nested = (inside & (rank[None, :] < rank[:, None])).any(axis=1)
+    nested = np.asarray((inside & (rank[None, :] < rank[:, None])).any(axis=1))
     return [region for region, skip in zip(regions, nested) if not skip]
 
 

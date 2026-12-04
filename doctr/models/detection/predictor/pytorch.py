@@ -83,7 +83,7 @@ class DetectionPredictor(nn.Module):
         # Extract parameters from the preprocessor
         preserve_aspect_ratio = self.pre_processor.resize.preserve_aspect_ratio
         symmetric_pad = self.pre_processor.resize.symmetric_pad
-        assume_straight_pages = self.model.assume_straight_pages
+        assume_straight_pages = bool(self.model.assume_straight_pages)
 
         # Dimension check
         if any(page.ndim != 3 for page in pages):
@@ -91,7 +91,7 @@ class DetectionPredictor(nn.Module):
 
         processed_batches = self.pre_processor(pages)
         _params = next(self.model.parameters())
-        self.model, processed_batches = set_device_and_dtype(  # type: ignore[assignment]
+        self.model, processed_batches = set_device_and_dtype(
             self.model, processed_batches, _params.device, _params.dtype
         )
         predicted_batches = [
@@ -104,7 +104,7 @@ class DetectionPredictor(nn.Module):
             [pred for batch in predicted_batches for pred in batch["preds"]],
             preserve_aspect_ratio=preserve_aspect_ratio,
             symmetric_pad=symmetric_pad,
-            assume_straight_pages=assume_straight_pages,  # type: ignore[arg-type]
+            assume_straight_pages=assume_straight_pages,
         )
 
         if return_maps:

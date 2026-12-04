@@ -4,7 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import math
-from typing import Any, overload
+from typing import Any, cast, overload
 
 import numpy as np
 import torch
@@ -47,7 +47,7 @@ class PreProcessor(nn.Module):
     ) -> None:
         super().__init__()
         self.batch_size = batch_size
-        self.resize: T.Resize = Resize(output_size, **kwargs)
+        self.resize = Resize(output_size, **kwargs)
         # Perform the division by 255 at the same time
         self.normalize = T.Normalize(mean, std)
 
@@ -92,9 +92,10 @@ class PreProcessor(nn.Module):
 
             return img_batches, mask_batches
 
+        tensors = cast(list[torch.Tensor], samples)
         return [
             torch.stack(
-                samples[idx * self.batch_size : min((idx + 1) * self.batch_size, len(samples))],
+                tensors[idx * self.batch_size : min((idx + 1) * self.batch_size, len(tensors))],
                 dim=0,
             )
             for idx in range(num_batches)

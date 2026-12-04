@@ -6,7 +6,7 @@
 import logging
 from collections.abc import Iterable
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, cast
 
 import torch
 import validators
@@ -171,7 +171,7 @@ def set_device_and_dtype(
 def export_model_to_onnx(
     model: nn.Module,
     model_name: str,
-    dummy_input: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
+    dummy_input: torch.Tensor | tuple[torch.Tensor, ...],
     input_names: list[str] | None = None,
     output_names: list[str] | None = None,
     dynamic_axes: dict[str, dict[int, str]] | None = None,
@@ -220,18 +220,17 @@ def export_model_to_onnx(
         kwargs.setdefault("external_data", False)
         # torch.export specializes the dimensions of size 1 (e.g. a reshape would keep a batch size of 1): trace with a
         # batch of 2 so that the batch dimension stays dynamic
-        if (dummy_input[0] if is_tuple else dummy_input).shape[0] == 1:  # type: ignore[union-attr]
+        if (dummy_input[0] if is_tuple else dummy_input).shape[0] == 1:
             dummy_input = (
-                tuple(torch.cat([t, t]) for t in dummy_input)  # type: ignore[assignment]
-                if is_tuple
-                else torch.cat([dummy_input, dummy_input])  # type: ignore[list-item]
+                tuple(torch.cat([t, t]) for t in dummy_input) if is_tuple else torch.cat([dummy_input, dummy_input])
             )
 
     # The TorchScript-based exporter otherwise traces with autograd: the same file, with up to twice the memory
     with nullcontext() if dynamo else torch.no_grad():
         torch.onnx.export(
             model,
-            dummy_input,  # type: ignore[arg-type]
+            # A tensor is taken as the only positional argument
+            dummy_input,  # ty: ignore[invalid-argument-type]
             f"{model_name}.onnx",
             input_names=input_names,
             output_names=output_names,
@@ -478,7 +477,7 @@ def add_whitelist(
 
     handles: list[torch.utils.hooks.RemovableHandle] = []
     reco_model = _recognition_model(model)
-    vocab: str = reco_model.vocab  # type: ignore[assignment]
+    vocab = cast(str, reco_model.vocab)
     vocab_size = len(vocab)
     if not any(char in allowed for char in vocab):
         raise ValueError(

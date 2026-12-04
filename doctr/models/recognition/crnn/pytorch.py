@@ -5,7 +5,7 @@
 
 from collections.abc import Callable
 from copy import deepcopy
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -263,7 +263,7 @@ class CRNN(RecognitionModel, nn.Module):
 def _crnn(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[Any], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     pretrained_backbone: bool = True,
     ignore_keys: list[str] | None = None,
     **kwargs: Any,
@@ -271,7 +271,7 @@ def _crnn(
     pretrained_backbone = pretrained_backbone and not pretrained
 
     # Feature extractor
-    feat_extractor = backbone_fn(pretrained=pretrained_backbone).features  # type: ignore[call-arg]
+    feat_extractor = cast(nn.Module, backbone_fn(pretrained=pretrained_backbone).features)
 
     kwargs["vocab"] = kwargs.get("vocab", default_cfgs[arch]["vocab"])
     kwargs["input_shape"] = kwargs.get("input_shape", default_cfgs[arch]["input_shape"])
@@ -281,7 +281,7 @@ def _crnn(
     _cfg["input_shape"] = kwargs["input_shape"]
 
     # Build the model
-    model = CRNN(feat_extractor, cfg=_cfg, **kwargs)  # type: ignore[arg-type]
+    model = CRNN(feat_extractor, cfg=_cfg, **kwargs)
     # Load pretrained parameters
     if pretrained:
         # The number of classes is not the same as the number of classes in the pretrained model =>

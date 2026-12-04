@@ -96,3 +96,11 @@ def test_fast_postprocessor():
     assert all(all(v.shape[1] == 5 and v.shape[2] == 2 for v in sample) for sample in r_out)
     # Relative coords
     assert all(all(np.all(np.logical_and(v[:4] >= 0, v[:4] <= 1)) for v in sample) for sample in out)
+
+
+@pytest.mark.parametrize("postprocessor_cls", [DBPostProcessor, LinkNetPostProcessor, FASTPostProcessor])
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
+def test_polygon_to_box_degenerate(postprocessor_cls, assume_straight_pages):
+    # A polygon without area cannot be expanded into a box
+    line = np.array([[0, 0], [10, 0], [20, 0]], dtype=np.int32)
+    assert postprocessor_cls(assume_straight_pages=assume_straight_pages).polygon_to_box(line) is None

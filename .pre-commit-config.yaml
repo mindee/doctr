@@ -21,3 +21,10 @@ repos:
       - id: ruff
         args: [ --fix ]
       - id: ruff-format
+  # ty through `uv check`: the dependencies of pyproject.toml (+ the dev extra, as in the CI) are installed into an
+  # isolated environment, without a uv.lock or a .venv in the repository
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.1.0
+    hooks:
+      - id: ty
+        args: [--isolated, --extra=dev]

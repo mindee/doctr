@@ -59,10 +59,12 @@ def _axis_slots(lo: np.ndarray, hi: np.ndarray, lines: np.ndarray, line_tol: flo
         members = np.flatnonzero(mask)
         if members.size == 0:
             continue
+        groups: np.ndarray
         if line_tol is not None:
             groups = _group(center[members], line_tol)
         else:  # chain the overlapping extents
-            groups, group, reach = np.zeros(members.size, dtype=np.int64), -1, -np.inf
+            groups = np.zeros(members.size, dtype=np.int64)
+            group, reach = -1, -np.inf
             for j in np.argsort(lo[members], kind="stable"):
                 if lo[members[j]] > reach:
                     group += 1
@@ -391,7 +393,9 @@ def assemble_page_table(
     """
     scale = np.array([page_shape[1], page_shape[0]], dtype=np.float64)
     polys = as_polygons([cell["geometry"] for cell in cells]) * scale
-    logic = np.array([[c["row_start"], c["row_end"], c["col_start"], c["col_end"]] for c in cells], dtype=np.int64)
+    logic: np.ndarray = np.array(
+        [[c["row_start"], c["row_end"], c["col_start"], c["col_end"]] for c in cells], dtype=np.int64
+    )
     if all("words" in cell for cell in cells):
         cell_words = [[int(i) for i in cell["words"] if not taken[i]] for cell in cells]
         origin = list(range(len(cells)))

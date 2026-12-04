@@ -67,11 +67,13 @@ The tests are split into three folders, each run by its own CI job (and its own 
 
 ### Code quality
 
-To run all quality checks together
+To run all quality checks together (linting with [ruff](https://docs.astral.sh/ruff/) and type checking of `doctr` with [ty](https://docs.astral.sh/ty/))
 
 ```shell
 make quality
 ```
+
+ty checks `doctr` against the packages of the active Python environment, so run it from the environment where docTR is installed. The pre-commit hook ([ty-pre-commit](https://github.com/astral-sh/ty-pre-commit)) does not use your environment: it installs the dependencies of `pyproject.toml` with the `dev` extra into an isolated [uv](https://docs.astral.sh/uv/) environment (downloaded on its first run, cached afterwards). Silence a diagnostic that cannot be fixed (e.g. an imprecise third-party annotation) with a rule-specific comment, e.g. `# ty: ignore[invalid-argument-type]`, and explain why above it. The configuration is in the `[tool.ty]` section of `pyproject.toml`.
 
 #### Code style verification
 

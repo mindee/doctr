@@ -3,6 +3,7 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
+from collections.abc import Sequence
 from math import ceil
 
 import cv2
@@ -128,7 +129,9 @@ def detach_scores(boxes: list[np.ndarray]) -> tuple[list[np.ndarray], list[np.nd
     return list(loc_preds), list(obj_scores)
 
 
-def resolve_enclosing_bbox(bboxes: list[BoundingBox] | np.ndarray) -> BoundingBox | np.ndarray:
+def resolve_enclosing_bbox(
+    bboxes: Sequence[BoundingBox | Polygon4P | np.ndarray] | np.ndarray,
+) -> BoundingBox | np.ndarray:
     """Compute enclosing bbox either from:
 
     Args:
@@ -150,7 +153,9 @@ def resolve_enclosing_bbox(bboxes: list[BoundingBox] | np.ndarray) -> BoundingBo
         return (min(x), min(y)), (max(x), max(y))
 
 
-def resolve_enclosing_rbbox(rbboxes: list[np.ndarray], intermed_size: int = 1024) -> np.ndarray:
+def resolve_enclosing_rbbox(
+    rbboxes: Sequence[BoundingBox | Polygon4P | np.ndarray] | np.ndarray, intermed_size: int = 1024
+) -> np.ndarray:
     """Compute enclosing rotated bbox either from:
 
     Args:
