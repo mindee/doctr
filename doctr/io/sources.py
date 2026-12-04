@@ -624,7 +624,8 @@ def _is_pdf(file: AbstractFile) -> bool:
 
 def _has_pdf_header(content: bytes) -> bool:
     # Only look at the beginning of the content: stripping a whole document would copy it
-    return content[:1024].lstrip()[:5] == b"%PDF-"
+    # pdfium also reads a PDF that starts with a UTF-8 byte order mark
+    return content[:1024].removeprefix(b"\xef\xbb\xbf").lstrip()[:5] == b"%PDF-"
 
 
 class _SourcePage:
