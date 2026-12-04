@@ -5,6 +5,7 @@
 
 
 from collections import Counter
+from typing import Any
 
 import numpy as np
 from anyascii import anyascii
@@ -900,7 +901,7 @@ class ObjectDetectionMetric:
                     continue
 
                 # Collect all detections globally
-                detections = []
+                detections: list[dict[str, Any]] = []
 
                 for img_idx, pred in enumerate(self._preds):
                     mask = pred["labels"] == c

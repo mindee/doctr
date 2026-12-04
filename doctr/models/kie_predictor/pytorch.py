@@ -162,7 +162,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
             # Forward again to get predictions on straight pages
             loc_preds = self._detect_straightened(loc_preds, _orig_pages, pages, det_pages, **kwargs)
 
-        dict_loc_preds: dict[str, list[np.ndarray]] = invert_data_structure(loc_preds)  # type: ignore[assignment]
+        dict_loc_preds: dict[str, list[np.ndarray]] = invert_data_structure(loc_preds)
 
         # Detach objectness scores from loc_preds
         objectness_scores = {}
@@ -231,10 +231,10 @@ class KIEPredictor(nn.Module, _KIEPredictor):
                 dict_loc_preds[class_name], word_preds[class_name], crop_orientations[class_name]
             )
 
-        boxes_per_page: list[dict] = invert_data_structure(boxes)  # type: ignore[assignment]
-        objectness_scores_per_page: list[dict] = invert_data_structure(objectness_scores)  # type: ignore[assignment]
-        text_preds_per_page: list[dict] = invert_data_structure(text_preds)  # type: ignore[assignment]
-        crop_orientations_per_page: list[dict] = invert_data_structure(word_crop_orientations)  # type: ignore[assignment]
+        boxes_per_page: list[dict] = invert_data_structure(boxes)
+        objectness_scores_per_page: list[dict] = invert_data_structure(objectness_scores)
+        text_preds_per_page: list[dict] = invert_data_structure(text_preds)
+        crop_orientations_per_page: list[dict] = invert_data_structure(word_crop_orientations)
         # Classify the font style of the (rectified) crops of each class
         font_styles_per_page: list[dict] | None = None
         if self.font_style_predictor is not None:
@@ -243,7 +243,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
                 or []
                 for class_name in crops
             }
-            font_styles_per_page = invert_data_structure(font_styles) or None  # type: ignore[assignment]
+            font_styles_per_page = invert_data_structure(font_styles) or None
 
         if self.detect_language:
             languages = [get_language(self.get_text(text_pred)) for text_pred in text_preds_per_page]
@@ -266,7 +266,7 @@ class KIEPredictor(nn.Module, _KIEPredictor):
 
         # manipulate the already built Document to restore the original pages / shapes and geometries
         if self.straighten_pages and self.preserve_original_coords:
-            out = self._remap_to_original_coords(out, _orig_shapes, _straight_shapes, m_invs, _orig_pages)  # type: ignore[assignment]
+            out = self._remap_to_original_coords(out, _orig_shapes, _straight_shapes, m_invs, _orig_pages)
         return out
 
     @staticmethod

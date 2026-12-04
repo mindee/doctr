@@ -32,7 +32,8 @@ def _load_font(font_family: str | None, font_size: int) -> ImageFont.FreeTypeFon
 def _glyph_ink(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, char: str) -> tuple[tuple[int, int], bytes] | None:
     """Rasterized glyph of a character, None if it is drawn without ink."""
     mask = font.getmask(char, mode="L")
-    return (mask.size, bytes(mask)) if mask.getbbox() is not None else None
+    # The core image of the mask is a sequence of bytes
+    return (mask.size, bytes(mask)) if mask.getbbox() is not None else None  # ty: ignore[invalid-argument-type]
 
 
 @lru_cache(maxsize=32)
@@ -151,10 +152,10 @@ class _CharacterGenerator(AbstractDataset):
         self.img_transforms = img_transforms
         self.sample_transforms = sample_transforms
 
-        self._data: list[Image.Image] = []
+        self._data: list[tuple[Image.Image, int]] = []
         if cache_samples:
             self._data = [
-                (synthesize_text_img(char, font_family=font), idx)  # type: ignore[misc]
+                (synthesize_text_img(char, font_family=font), idx)
                 for idx, char in enumerate(self.vocab)
                 for font in self._fonts_per_char[char]
             ]
@@ -166,7 +167,7 @@ class _CharacterGenerator(AbstractDataset):
         # Samples are already cached
         if len(self._data) > 0:
             idx = index % len(self._data)
-            pil_img, target = self._data[idx]  # type: ignore[misc]
+            pil_img, target = self._data[idx]
         else:
             target = index % len(self.vocab)
             char = self.vocab[target]
@@ -210,9 +211,9 @@ class _WordGenerator(AbstractDataset):
         self.img_transforms = img_transforms
         self.sample_transforms = sample_transforms
 
-        self._data: list[Image.Image] = []
+        self._data: list[tuple[Image.Image, str]] = []
         if cache_samples:
-            self._data = [self._synthesize_sample() for _ in range(num_samples)]  # type: ignore[misc]
+            self._data = [self._synthesize_sample() for _ in range(num_samples)]
 
     def _generate_string(self, min_chars: int, max_chars: int, vocab: str | None = None) -> str:
         num_chars = random.randint(min_chars, max_chars)  # nosec B311
@@ -230,7 +231,7 @@ class _WordGenerator(AbstractDataset):
     def _read_sample(self, index: int) -> tuple[Any, str]:
         # Samples are already cached
         if len(self._data) > 0:
-            pil_img, target = self._data[index]  # type: ignore[misc]
+            pil_img, target = self._data[index]
         else:
             pil_img, target = self._synthesize_sample()
         img = tensor_from_pil(pil_img)

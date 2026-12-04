@@ -244,3 +244,13 @@ def test_font_style_model(mock_text_box):
     # The crop margin comes from the model configuration, and can be overridden
     assert classifier.margin == model.cfg["crop_margin"] > 0
     assert classification.font_style_predictor(classifier.model, margin=0.0).margin == 0.0
+
+
+@pytest.mark.parametrize("sr_ratio", [1, 2])
+def test_osra_spatial_reduction(sr_ratio):
+    from doctr.models.classification.vip.layers.pytorch import OverlappedSpatialReductionAttention
+
+    attn = OverlappedSpatialReductionAttention(dim=16, num_heads=2, sr_ratio=sr_ratio).eval()
+    assert isinstance(attn.sr, torch.nn.Identity) == (sr_ratio == 1)
+    x = torch.rand(2, 4 * 8, 16)
+    assert attn(x, (4, 8)).shape == x.shape

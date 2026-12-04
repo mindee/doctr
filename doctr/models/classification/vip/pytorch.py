@@ -82,7 +82,7 @@ class VIPBlock(nn.Module):
         self.local_unit = local_unit
         self.global_unit = global_unit
         self.proj = proj
-        self.downsample = PatchMerging(dim=embed_dim, out_dim=out_dim) if downsample else None  # type: ignore[arg-type]
+        self.downsample = PatchMerging(dim=embed_dim, out_dim=out_dim) if downsample and out_dim is not None else None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -114,7 +114,8 @@ class VIPBlock(nn.Module):
                 x2 = gblk(x2, (h, w))
                 x = torch.cat([x1, x2], dim=2)
                 x = x.transpose(1, 2).contiguous().reshape(b, -1, h, w)
-                x = self.proj(x) + x  # type: ignore[misc]
+                # A mixed unit always has its projection
+                x = self.proj(x) + x  # ty: ignore[not-callable]
                 x = x.permute(0, 2, 3, 1).contiguous()
 
         if isinstance(self.downsample, nn.Module):

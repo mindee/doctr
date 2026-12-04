@@ -783,6 +783,31 @@ def test_table_html_export_spans():
 # --- XML / JSON ------------------------------------------------------------------------------------------------------
 
 
+def test_xml_export_without_invalid_characters():
+    text = "a\x00b\x1bc\x08d\ud800e\ufffef"
+    cells = [elements.TableCell(text, 0.9, ((0.1, 0.6), (0.4, 0.65)), 0, 0, 0, 0)]
+    table = elements.Table(cells=cells, num_rows=1, num_cols=1, geometry=((0.1, 0.6), (0.4, 0.65)))
+    formula = elements.Formula(text, 0.8, ((0.3, 0.22), (0.7, 0.32)), 0.9)
+    page = elements.Page(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        [elements.Block(lines=[_line_at(text, 0.1, 0.1, 0.9, 0.15)])],
+        0,
+        (1000, 800),
+        tables=[table],
+        formulas=[formula],
+    )
+    kie = elements.KIEPage(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        {CLASS_NAME: [elements.Prediction(text, 0.9, ((0.1, 0.1), (0.9, 0.2)), 0.9, {"value": 0, "confidence": None})]},
+        0,
+        (1000, 800),
+    )
+    for xml_bytes in (page.export_as_xml()[0], kie.export_as_xml()[0]):
+        texts = [e.text for e in ET.fromstring(xml_bytes).iter() if e.text and e.text.strip()]
+        assert "abcdef" in texts
+        assert all(not re.search("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800\ufffe]", t) for t in texts)
+
+
 def test_xml_export():
     page = _reading_order_page()
     xml = page.export_as_xml()[0].decode()

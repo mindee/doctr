@@ -6,6 +6,9 @@
 # Credits: post-processing adapted from https://github.com/xuannianz/DifferentiableBinarization
 
 
+from collections.abc import Sequence
+from typing import cast
+
 import cv2
 import numpy as np
 import pyclipper
@@ -40,7 +43,7 @@ class FASTPostProcessor(DetectionPostProcessor):
     def polygon_to_box(
         self,
         points: np.ndarray,
-    ) -> np.ndarray:
+    ) -> Sequence[int] | np.ndarray | None:
         """Expand a polygon (points) by a factor unclip_ratio, and returns a polygon
 
         Args:
@@ -75,9 +78,9 @@ class FASTPostProcessor(DetectionPostProcessor):
             _points = [_points[idx]]
         expanded_points: np.ndarray = np.asarray(_points)  # expand polygon
         if len(expanded_points) < 1:
-            return None  # type: ignore[return-value]
+            return None
         return (
-            cv2.boundingRect(expanded_points)  # type: ignore[return-value]
+            cv2.boundingRect(expanded_points)
             if self.assume_straight_pages
             else order_points(cv2.boxPoints(cv2.minAreaRect(expanded_points)))
         )
@@ -130,7 +133,8 @@ class FASTPostProcessor(DetectionPostProcessor):
                 xmin, ymin, xmax, ymax = x / width, y / height, (x + w) / width, (y + h) / height
                 boxes.append([xmin, ymin, xmax, ymax, score])
             else:
-                # compute relative box to get rid of img shape
+                # compute relative box to get rid of img shape (a rotated box is a (4, 2) quadrangle)
+                _box = cast(np.ndarray, _box)
                 _box[:, 0] /= width
                 _box[:, 1] /= height
                 # Add score to box as (0, score)
@@ -156,7 +160,7 @@ class _FAST(BaseModel):
     def build_target(
         self,
         target: list[dict[str, np.ndarray]],
-        output_shape: tuple[int, int, int],
+        output_shape: tuple[int, ...],
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Build the target, and it's mask to be used from loss computation.
 
@@ -202,7 +206,9 @@ class _FAST(BaseModel):
                     seg_mask[idx, class_idx] = False
 
                 # Absolute bounding boxes
-                abs_boxes = _tgt.copy()
+                # Declared as plain arrays: rows of `abs_boxes` / `polys` are iterated below
+                abs_boxes: np.ndarray = _tgt.copy()
+                polys: np.ndarray
 
                 if abs_boxes.ndim == 3:
                     abs_boxes[:, :, 0] *= w

@@ -4,6 +4,7 @@ import pytest
 from doctr.contrib import artefacts
 from doctr.contrib.base import _BasePredictor
 from doctr.io import DocumentFile
+from doctr.utils.data import download_from_url
 
 
 def test_base_predictor():
@@ -12,6 +13,10 @@ def test_base_predictor():
         _ = _BasePredictor(batch_size=2)
 
     predictor = _BasePredictor(batch_size=2, url=artefacts.default_cfgs["yolov8_artefact"]["url"])
+    # a local model is loaded as it is
+    model_path = download_from_url(artefacts.default_cfgs["yolov8_artefact"]["url"], cache_subdir="models")
+    local_predictor = _BasePredictor(batch_size=2, model_path=str(model_path))
+    assert [i.name for i in local_predictor.session.get_inputs()] == [i.name for i in predictor.session.get_inputs()]
     # check that we need to implement preprocess and postprocess
     with pytest.raises(NotImplementedError):
         predictor.preprocess(np.zeros((10, 10, 3)))

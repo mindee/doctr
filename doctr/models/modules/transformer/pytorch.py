@@ -6,9 +6,9 @@
 # This module 'transformer.py' is inspired by https://github.com/wenwenyu/MASTER-pytorch and Decoder is borrowed
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from copy import deepcopy
-from typing import Any, cast
+from typing import cast
 
 import torch
 import torch.nn.functional as F
@@ -19,6 +19,8 @@ __all__ = ["Decoder", "PositionalEncoding", "EncoderBlock", "MultiHeadAttention"
 
 class PositionalEncoding(nn.Module):
     """Compute positional encoding"""
+
+    pe: torch.Tensor
 
     def __init__(self, d_model: int, dropout: float = 0.1, max_len: int = 5000) -> None:
         super(PositionalEncoding, self).__init__()
@@ -42,7 +44,7 @@ class PositionalEncoding(nn.Module):
         Returns:
             positional embeddings (batch, max_len, d_model)
         """
-        x = x + self.pe[:, start : start + x.size(1)]  # type: ignore[index]
+        x = x + self.pe[:, start : start + x.size(1)]
         return self.dropout(x)
 
 
@@ -68,10 +70,8 @@ def scaled_dot_product_attention(
 class PositionwiseFeedForward(nn.Sequential):
     """Position-wise Feed-Forward Network"""
 
-    def __init__(
-        self, d_model: int, ffd: int, dropout: float = 0.1, activation_fct: Callable[[Any], Any] | None = None
-    ) -> None:
-        super().__init__(  # type: ignore[call-overload]
+    def __init__(self, d_model: int, ffd: int, dropout: float = 0.1, activation_fct: nn.Module | None = None) -> None:
+        super().__init__(
             nn.Linear(d_model, ffd),
             # A new module per instance: a default instance would be shared by every layer of every model
             nn.ReLU() if activation_fct is None else activation_fct,
@@ -154,7 +154,7 @@ class EncoderBlock(nn.Module):
         d_model: int,
         dff: int,  # hidden dimension of the feedforward network
         dropout: float,
-        activation_fct: Callable[[Any], Any] | None = None,
+        activation_fct: nn.Module | None = None,
     ) -> None:
         super().__init__()
 
@@ -302,7 +302,7 @@ class Decoder(nn.Module):
             the decoded token of shape (N, 1, d_model), and the buffers with its key and value written at `step`
         """
         idx = step.view(1)
-        pe = cast(torch.Tensor, self.positional_encoding.pe)
+        pe = self.positional_encoding.pe
         output = self.embed(token) * math.sqrt(self.d_model) + pe.index_select(1, idx)
         # The token attends to itself and to the previous ones
         mask = (torch.arange(values[0].shape[2], device=token.device) <= step).view(1, 1, 1, -1)

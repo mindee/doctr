@@ -48,7 +48,7 @@ class LayoutPredictor(nn.Module):
         self,
         pages: Sequence[np.ndarray] | Iterable[np.ndarray],
         **kwargs: Any,
-    ) -> list[dict[str, np.ndarray]]:
+    ) -> list[dict[str, Any]]:
         """Detect the layout regions of pages
 
         Args:
@@ -68,13 +68,13 @@ class LayoutPredictor(nn.Module):
         self,
         pages: list[np.ndarray],
         **kwargs: Any,
-    ) -> list[dict[str, np.ndarray]]:
+    ) -> list[dict[str, Any]]:
         if len(pages) == 0:
             return []
         # Extract parameters from the preprocessor
         preserve_aspect_ratio = self.pre_processor.resize.preserve_aspect_ratio
         symmetric_pad = self.pre_processor.resize.symmetric_pad
-        assume_straight_pages = self.model.assume_straight_pages
+        assume_straight_pages = bool(self.model.assume_straight_pages)
         # This flag is needed to return the padding mask from the preprocessor
         self.pre_processor.resize.return_padding_mask = True
 
@@ -84,7 +84,7 @@ class LayoutPredictor(nn.Module):
 
         processed_batches = self.pre_processor(pages)
         _params = next(self.model.parameters())
-        self.model, processed_batches = set_device_and_dtype(  # type: ignore[assignment]
+        self.model, processed_batches = set_device_and_dtype(
             self.model, processed_batches, _params.device, _params.dtype
         )
         predicted_batches = [
@@ -93,9 +93,7 @@ class LayoutPredictor(nn.Module):
         ]
         # remap idx to class names
         class_names = [
-            [self.model.class_names[int(i)] for i in pred[0]]  # type: ignore[index]
-            for batch in predicted_batches
-            for pred in batch["preds"]
+            [self.model.class_names[int(i)] for i in pred[0]] for batch in predicted_batches for pred in batch["preds"]
         ]
         boxes = [pred[1] for batch in predicted_batches for pred in batch["preds"]]
         scores = [pred[2] for batch in predicted_batches for pred in batch["preds"]]
@@ -106,9 +104,9 @@ class LayoutPredictor(nn.Module):
             [{"pred": box} for box in boxes],
             preserve_aspect_ratio=preserve_aspect_ratio,
             symmetric_pad=symmetric_pad,
-            assume_straight_pages=assume_straight_pages,  # type: ignore[arg-type]
+            assume_straight_pages=assume_straight_pages,
         )
         return [
-            {"class_names": class_name, "boxes": pred["pred"], "scores": score}  # type: ignore[dict-item]
+            {"class_names": class_name, "boxes": pred["pred"], "scores": score}
             for class_name, pred, score in zip(class_names, preds, scores)
         ]

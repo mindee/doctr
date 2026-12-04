@@ -4,7 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import torch
@@ -186,7 +186,7 @@ class FAST(_FAST, nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        target: list[np.ndarray] | None = None,
+        target: list[dict[str, np.ndarray]] | None = None,
         return_model_output: bool = False,
         return_preds: bool = False,
     ) -> dict[str, torch.Tensor]:
@@ -229,7 +229,7 @@ class FAST(_FAST, nn.Module):
     def compute_loss(
         self,
         out_map: torch.Tensor,
-        target: list[np.ndarray],
+        target: list[dict[str, np.ndarray]],
         eps: float = 1e-6,
     ) -> torch.Tensor:
         """Compute fast loss, 2 x Dice loss where the text kernel loss is scaled by 0.5.
@@ -242,7 +242,7 @@ class FAST(_FAST, nn.Module):
         Returns:
             A loss tensor
         """
-        targets = self.build_target(target, out_map.shape[1:])  # type: ignore[arg-type]
+        targets = self.build_target(target, out_map.shape[1:])
 
         seg_target, seg_mask = torch.from_numpy(targets[0]), torch.from_numpy(targets[1])
         shrunken_kernel = torch.from_numpy(targets[2]).to(out_map.device)
@@ -302,7 +302,10 @@ class FAST(_FAST, nn.Module):
         return text_loss + kernel_loss
 
 
-def reparameterize(model: FAST | nn.Module) -> FAST:
+_ModuleT = TypeVar("_ModuleT", bound=nn.Module)
+
+
+def reparameterize(model: _ModuleT) -> _ModuleT:
     """Fuse batchnorm and conv layers and reparameterize the model
 
     Args:
@@ -311,25 +314,28 @@ def reparameterize(model: FAST | nn.Module) -> FAST:
     Returns:
         the reparameterized model
     """
-    last_conv = None
-    last_conv_name = None
+    last_conv: nn.Conv2d | None = None
+    last_conv_name = ""
 
     for module in model.modules():
-        if hasattr(module, "reparameterize_layer"):
-            module.reparameterize_layer()  # type: ignore[operator]
+        reparameterize_layer = getattr(module, "reparameterize_layer", None)
+        if callable(reparameterize_layer):
+            reparameterize_layer()
 
     for name, child in model.named_children():
         if isinstance(child, nn.BatchNorm2d):
             # fuse batchnorm only if it is followed by a conv layer
             if last_conv is None:
                 continue
+            # The running statistics are tracked by the batch norms of the model
+            running_mean, running_var = cast(torch.Tensor, child.running_mean), cast(torch.Tensor, child.running_var)
             conv_w = last_conv.weight
-            conv_b = last_conv.bias if last_conv.bias is not None else torch.zeros_like(child.running_mean)  # type: ignore[arg-type]
+            conv_b = last_conv.bias if last_conv.bias is not None else torch.zeros_like(running_mean)
 
-            factor = child.weight / torch.sqrt(child.running_var + child.eps)  # type: ignore
+            factor = child.weight / torch.sqrt(running_var + child.eps)
             last_conv.weight = nn.Parameter(conv_w * factor.reshape([last_conv.out_channels, 1, 1, 1]))
-            last_conv.bias = nn.Parameter((conv_b - child.running_mean) * factor + child.bias)  # type: ignore[operator]
-            model._modules[last_conv_name] = last_conv  # type: ignore[index]
+            last_conv.bias = nn.Parameter((conv_b - running_mean) * factor + child.bias)
+            model._modules[last_conv_name] = last_conv
             model._modules[name] = nn.Identity()
             last_conv = None
         elif isinstance(child, nn.Conv2d):
@@ -338,13 +344,13 @@ def reparameterize(model: FAST | nn.Module) -> FAST:
         else:
             reparameterize(child)
 
-    return model  # type: ignore[return-value]
+    return model
 
 
 def _fast(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     feat_layers: list[str],
     pretrained_backbone: bool = True,
     ignore_keys: list[str] | None = None,
