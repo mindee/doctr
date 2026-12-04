@@ -141,19 +141,21 @@ class PreProcessor(nn.Module):
             tensor = torch.from_numpy(_torch_compatible(x)).permute(0, 3, 1, 2)
 
             # Resizing: the pages of an array share their shape, so they are resized (and padded) together, like
-            # each page of a list
+            # each page of a list. Contiguous like the stacked pages of a list (the permuted array is channels last),
+            # so that the model computes exactly the same predictions
             sample = self.resize(Sample(image=tensor))
-            tensor = sample.image
+            tensor = sample.image.contiguous()
             # Data type
             if tensor.dtype == torch.uint8:
                 tensor = tensor.to(dtype=torch.float32).div(255)
             else:
                 tensor = tensor.to(dtype=torch.float32)
-            img_batches = [tensor]
+            # Batching, as for a list
+            img_batches = list(tensor.split(self.batch_size))
 
             if self.resize.return_padding_mask:
                 # The same padding mask for every page
-                mask_batches = [sample.mask.unsqueeze(0).repeat(x.shape[0], 1, 1)]
+                mask_batches = list(sample.mask.unsqueeze(0).repeat(x.shape[0], 1, 1).split(self.batch_size))
 
         elif isinstance(x, list) and all(isinstance(sample, np.ndarray) for sample in x):
             # Sample transform (to tensor, resize)
