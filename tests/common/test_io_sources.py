@@ -59,6 +59,17 @@ def test_pdf_source(mock_pdf):
         source["0"]
 
 
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_pdf_source_bytes_like(mock_pdf, buffer_type):
+    with open(mock_pdf, "rb") as f:
+        content = f.read()
+
+    expected = io.read_pdf(content)
+    for pages in (io.read_pdf(buffer_type(content)), io.DocumentFile.from_pdf(buffer_type(content))):
+        assert len(pages) == len(expected)
+        assert all(np.array_equal(page, other) for page, other in zip(pages, expected))
+
+
 def test_pdf_source_fails_eagerly(tmp_path):
     with pytest.raises(FileNotFoundError):
         io.PDFSource("my_imaginary_file.pdf")

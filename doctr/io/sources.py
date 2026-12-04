@@ -341,7 +341,8 @@ class PDFSource(PageSource):
         password: str | None = None,
         **kwargs: Any,
     ) -> None:
-        self.file = file
+        # a bytearray or a memoryview is kept as bytes: pdfium does not take it
+        self.file = bytes(file) if isinstance(file, (bytearray, memoryview)) else file
         self.scale = scale
         self.rgb_mode = rgb_mode
         self.password = password
