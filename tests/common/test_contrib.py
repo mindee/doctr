@@ -56,10 +56,9 @@ def test_artefact_detector_batch_scale(mock_artefact_image_stream):
     assert results[0][0]["box"] == [768, 384, 1280, 640]
     assert results[1][0]["box"] == [96, 192, 160, 320]
 
-    # A page and the same page at half its size: the artefacts of the small one are located on it
+    # A page and the same page at half its size: the small one gives the same result as on its own
     page = DocumentFile.from_images([mock_artefact_image_stream])[0]
     small_page = np.ascontiguousarray(page[::2, ::2])
     results = detector([page, small_page])
-    assert len(results) == 2 and len(results[1]) > 0
-    height, width = small_page.shape[:2]
-    assert all(artefact["box"][2] <= width and artefact["box"][3] <= height for artefact in results[1])
+    assert len(results[1]) > 0
+    assert results[1] == detector([small_page])[0]
