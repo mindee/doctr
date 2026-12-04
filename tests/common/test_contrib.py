@@ -24,6 +24,23 @@ def test_base_predictor():
         predictor.postprocess([np.zeros((10, 10, 3))], [[np.zeros((10, 10, 3))]])
 
 
+def test_artefact_detector_nms():
+    detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
+    # Raw predictions (x, y, w, h, class scores): 2 artefacts next to each other which do not overlap,
+    # and a duplicate of the first one
+    rows = np.array(
+        [
+            [320, 320, 40, 40, 0.0, 0.9, 0.0, 0.0],
+            [365, 320, 40, 40, 0.0, 0.8, 0.0, 0.0],
+            [321, 320, 40, 40, 0.0, 0.7, 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    results = detector.postprocess([[rows.T[None]]], [[np.zeros((1024, 1024, 3), dtype=np.uint8)]])
+    # Only the duplicate is filtered out
+    assert sorted(artefact["box"] for artefact in results[0]) == [[300, 300, 340, 340], [345, 300, 385, 340]]
+
+
 def test_artefact_detector(mock_artefact_image_stream):
     doc = DocumentFile.from_images([mock_artefact_image_stream])
     detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
