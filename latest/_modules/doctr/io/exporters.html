@@ -1841,6 +1841,15 @@
     <span class="k">return</span> <span class="n">x_size</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">x_size</span> <span class="o">*</span> <span class="mi">72</span> <span class="o">/</span> <span class="n">dpi</span><span class="p">))</span>
 
 
+<span class="c1"># Characters that XML 1.0 does not allow in a document, not even as a character reference</span>
+<span class="n">_XML_INVALID_CHARS</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="s2">"[^</span><span class="se">\t\n\r\u0020</span><span class="s2">-</span><span class="se">\ud7ff\ue000</span><span class="s2">-</span><span class="se">\ufffd\U00010000</span><span class="s2">-</span><span class="se">\U0010ffff</span><span class="s2">]"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_xml_text</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Remove the characters that make an XML document invalid, such as control characters"""</span>
+    <span class="k">return</span> <span class="n">_XML_INVALID_CHARS</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_hocr_font</span><span class="p">(</span><span class="n">word</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">mark_up</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The hOCR `x_font` property of a word (its closest font family), empty when the font style is not detected"""</span>
     <span class="n">family</span> <span class="o">=</span> <span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">word</span><span class="p">,</span> <span class="s2">"font_style"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"family"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"value"</span><span class="p">)</span> <span class="k">if</span> <span class="n">mark_up</span> <span class="k">else</span> <span class="kc">None</span>
@@ -1857,7 +1866,7 @@
     <span class="k">for</span> <span class="n">attribute</span><span class="p">,</span> <span class="n">tag</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">"bold"</span><span class="p">,</span> <span class="s2">"strong"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"italic"</span><span class="p">,</span> <span class="s2">"em"</span><span class="p">)):</span>
         <span class="k">if</span> <span class="p">(</span><span class="n">font_style</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">attribute</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"value"</span><span class="p">):</span>
             <span class="n">parent</span> <span class="o">=</span> <span class="n">SubElement</span><span class="p">(</span><span class="n">parent</span><span class="p">,</span> <span class="n">tag</span><span class="p">)</span>
-    <span class="n">parent</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">word</span><span class="o">.</span><span class="n">value</span>
+    <span class="n">parent</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">_xml_text</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="XMLExporter">
@@ -1952,7 +1961,7 @@
                         <span class="p">),</span>
                     <span class="p">},</span>
                 <span class="p">)</span>
-                <span class="n">cell_span</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">cell</span><span class="o">.</span><span class="n">value</span>
+                <span class="n">cell_span</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">_xml_text</span><span class="p">(</span><span class="n">cell</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">table_count</span> <span class="o">+</span> <span class="mi">1</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_add_formula</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">page_div</span><span class="p">:</span> <span class="n">ETElement</span><span class="p">,</span> <span class="n">formula</span><span class="p">:</span> <span class="s2">"Formula"</span><span class="p">,</span> <span class="n">width</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">height</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">formula_count</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -1985,7 +1994,7 @@
                 <span class="s2">"title"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">bbox</span><span class="si">}</span><span class="s2">; x_wconf </span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">formula</span><span class="o">.</span><span class="n">confidence</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">100</span><span class="p">))</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
             <span class="p">},</span>
         <span class="p">)</span>
-        <span class="n">math</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">formula</span><span class="o">.</span><span class="n">value</span>
+        <span class="n">math</span><span class="o">.</span><span class="n">text</span> <span class="o">=</span> <span class="n">_xml_text</span><span class="p">(</span><span class="n">formula</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">formula_count</span> <span class="o">+</span> <span class="mi">1</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_add_figure</span><span class="p">(</span>
