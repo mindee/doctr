@@ -297,6 +297,32 @@ def test_documentbuilder_layout():
     assert sorted(doc_builder._resolve_lines(boxes, word_regions=word_regions)) == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
 
+def test_documentbuilder_layout_straight_boxes():
+    # With export_as_straight_boxes, the layout polygons are exported as straight boxes like the words
+    polys = [_rot_poly(0.1, 0.1, 0.2, 0.2, 10), _rot_poly(0.3, 0.3, 0.4, 0.4, 10)]
+    poly = _rot_poly(0.05, 0.05, 0.45, 0.45, 10)
+    regions = {"boxes": np.array([poly], dtype=np.float32), "class_names": ["Text"], "scores": [0.9]}
+    expected = (np.min(poly, axis=0), np.max(poly, axis=0))
+    args = _word_args(["hello", "world"], polys, shape=(100, 100))
+    page = builder.DocumentBuilder(export_as_straight_boxes=True)(*args, regions=[regions]).pages[0]
+    assert len(page.layout[0].geometry) == 2
+    np.testing.assert_allclose(page.layout[0].geometry, expected, atol=1e-6)
+    # Same for the KIE builder
+    pages, boxes, scores, preds, shapes, orientations = args
+    kie_args = (
+        pages,
+        [{CLASS_NAME: boxes[0]}],
+        [{CLASS_NAME: scores[0]}],
+        [{CLASS_NAME: preds[0]}],
+        shapes,
+        [{CLASS_NAME: orientations[0]}],
+    )
+    page = builder.KIEDocumentBuilder(export_as_straight_boxes=True)(*kie_args, regions=[regions]).pages[0]
+    np.testing.assert_allclose(page.layout[0].geometry, expected, atol=1e-6)
+    # Without the flag, the layout polygons are kept
+    assert len(builder.DocumentBuilder()(*args, regions=[regions]).pages[0].layout[0].geometry) == 4
+
+
 @pytest.mark.parametrize(
     "input_boxes, sorted_idxs",
     [

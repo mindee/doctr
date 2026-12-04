@@ -423,13 +423,13 @@ class DocumentBuilder(NestedObject):
 
         return blocks
 
-    @staticmethod
-    def _build_layout_elements(regions: dict[str, Any] | None) -> list[LayoutElement]:
+    def _build_layout_elements(self, regions: dict[str, Any] | None) -> list[LayoutElement]:
         """Convert a raw layout prediction into exportable `LayoutElement` objects.
 
         Args:
             regions: a layout prediction `{"boxes": (R, 4) | (R, 4, 2), "class_names": [...], "scores": [...]}`
-                as returned by a `LayoutPredictor`, or None.
+                as returned by a `LayoutPredictor`, or None. Rotated polygons are exported as straight boxes if
+                `export_as_straight_boxes` is set.
 
         Returns:
             list of `LayoutElement` (empty if no layout was provided).
@@ -444,7 +444,7 @@ class DocumentBuilder(NestedObject):
         elements: list[LayoutElement] = []
         for box, cname, score in zip(boxes, class_names, scores):
             if box.ndim == 2:  # rotated polygon (4, 2)
-                geometry: Any = tuple(tuple(float(c) for c in pt) for pt in box.tolist())
+                geometry: Any = self._export_geometry(box, self.export_as_straight_boxes)
             else:  # straight (x1, y1, x2, y2)
                 geometry = ((float(box[0]), float(box[1])), (float(box[2]), float(box[3])))
             elements.append(LayoutElement(layout_type=str(cname), confidence=float(score), geometry=geometry))
