@@ -5,6 +5,7 @@
 
 import re
 from html import escape as _html_escape
+from html.entities import html5
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from xml.etree import ElementTree as ET
 from xml.etree.ElementTree import Element as ETElement
@@ -64,10 +65,12 @@ def to_json_safe(value: Any) -> Any:
 
 _LIST_LABELS = {"list_item"}
 # Characters / line markers that carry a structural meaning and are escaped to preserve the raw OCR text
-_MD_SPECIAL_CHARS = "\\`*_[]|#<>"
+_MD_SPECIAL_CHARS = "\\`*_~[]|#<>"
 _MD_LINE_MARKERS = "-+>#=`"
 # Ordered list marker at the start of a line, e.g. "3." or "3)"
 _MD_ORDERED_MARKER = re.compile(r"^(\s*\d{1,9})([.)])(?=\s|$)")
+# A named character reference, e.g. "&copy;": Markdown reads it as the character it names
+_MD_ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*;)")
 # Written as character references: a backslash only escapes some of them in AsciiDoc, and is otherwise kept as is
 _ADOC_SPECIAL_CHARS = "\\`*_#^~|+{}[]<>$"
 # Ordered list ("1.", "a.", "iv)") or admonition ("NOTE:") at the start of a line
@@ -79,6 +82,8 @@ _ADOC_LINE_MARKERS = "=*.-/+"
 _ADOC_BREAK = re.compile(r"^\s*'{3,}\s*$")
 # E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)
 _ADOC_EMAIL = re.compile(r"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b")
+# The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ...
+_ADOC_REPLACEMENT = re.compile(r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)")
 
 
 def _covering_region_indices(
@@ -154,7 +159,7 @@ def _reading_order_signature(page: "Page", direction: str) -> tuple[Any, ...]:
 def _store_reading_order(page: "Page", signature: tuple[Any, ...], result: tuple[Any, ...]) -> None:
     """Memoize a reading-order result on the page, ignoring pages that reject attribute assignment."""
     try:
-        page._reading_order_cache = (signature, result)  # type: ignore[attr-defined]
+        page._reading_order_cache = (signature, result)
     except AttributeError:  # pragma: no cover
         pass
 
@@ -978,7 +983,8 @@ class MarkdownExporter(_PageTextExporter):
     figure_placeholder: ClassVar[str] = "<!-- image -->"
 
     def escape_text(self, text: str) -> str:
-        return "".join(f"\\{char}" if char in _MD_SPECIAL_CHARS else char for char in text)
+        escaped = "".join(f"\\{char}" if char in _MD_SPECIAL_CHARS else char for char in text)
+        return _MD_ENTITY.sub(lambda m: f"\\{m.group(0)}" if m.group(1) in html5 else m.group(0), escaped)
 
     def finalize_line(self, line: str) -> str:
         stripped = line.lstrip()
@@ -1049,10 +1055,12 @@ class AsciiDocExporter(_PageTextExporter):
     def escape_text(self, text: str) -> str:
         parts = _ADOC_EMAIL.split(text)
         emails = _ADOC_EMAIL.findall(text) + [""]
-        return "".join(
-            "".join(f"&#{ord(char)};" if char in _ADOC_SPECIAL_CHARS else char for char in part) + email
-            for part, email in zip(parts, emails)
-        )
+        return "".join(self._escape_part(part) + email for part, email in zip(parts, emails))
+
+    @staticmethod
+    def _escape_part(text: str) -> str:
+        escaped = "".join(f"&#{ord(char)};" if char in _ADOC_SPECIAL_CHARS else char for char in text)
+        return _ADOC_REPLACEMENT.sub(lambda m: f"&#{ord(m.group(0))};", escaped)
 
     def finalize_line(self, line: str) -> str:
         stripped = line.lstrip()
@@ -1260,7 +1268,7 @@ def _resolve_hocr_language(language: dict[str, Any]) -> str:
     return lang_value if isinstance(lang_value, str) and len(lang_value) > 0 else "en"
 
 
-def _hocr_bbox(geometry: BoundingBox, width: int, height: int) -> str:
+def _hocr_bbox(geometry: BoundingBox | np.ndarray, width: int, height: int) -> str:
     """Format a relative straight bounding box as an absolute hOCR `bbox` property string.
 
     Args:
@@ -1278,7 +1286,7 @@ def _hocr_bbox(geometry: BoundingBox, width: int, height: int) -> str:
     )
 
 
-def _hocr_text_size(geometry: BoundingBox, height: int, dpi: int = 72) -> tuple[int, int]:
+def _hocr_text_size(geometry: BoundingBox | np.ndarray, height: int, dpi: int = 72) -> tuple[int, int]:
     """Estimate the hOCR `x_size` and `x_fsize` properties from the height of a relative bounding box.
 
     Args:
@@ -1292,6 +1300,15 @@ def _hocr_text_size(geometry: BoundingBox, height: int, dpi: int = 72) -> tuple[
     (_, ymin), (_, ymax) = geometry
     x_size = int(round((ymax - ymin) * height))
     return x_size, int(round(x_size * 72 / dpi))
+
+
+# Characters that XML 1.0 does not allow in a document, not even as a character reference
+_XML_INVALID_CHARS = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(text: str) -> str:
+    """Remove the characters that make an XML document invalid, such as control characters"""
+    return _XML_INVALID_CHARS.sub("", text)
 
 
 def _hocr_font(word: Any, mark_up: bool = True) -> str:
@@ -1310,7 +1327,7 @@ def _set_hocr_word_text(word_div: ETElement, word: Any, mark_up: bool = True) ->
     for attribute, tag in (("bold", "strong"), ("italic", "em")):
         if (font_style.get(attribute) or {}).get("value"):
             parent = SubElement(parent, tag)
-    parent.text = word.value
+    parent.text = _xml_text(word.value)
 
 
 class XMLExporter:
@@ -1339,7 +1356,7 @@ class XMLExporter:
         SubElement(
             head,
             "meta",
-            attrib={"name": "ocr-system", "content": f"python-doctr {doctr.__version__}"},  # type: ignore[attr-defined]
+            attrib={"name": "ocr-system", "content": f"python-doctr {doctr.__version__}"},
         )
         SubElement(head, "meta", attrib={"name": "ocr-capabilities", "content": self.ocr_capabilities})
         return root, SubElement(root, "body")
@@ -1362,7 +1379,7 @@ class XMLExporter:
         """
         if len(table.geometry) != 2 or any(len(cell.geometry) != 2 for cell in table.cells):
             raise TypeError("XML export is only available for straight bounding boxes for now.")
-        table_bbox = _hocr_bbox(table.geometry, width, height)  # type: ignore[arg-type]
+        table_bbox = _hocr_bbox(table.geometry, width, height)
         table_div = SubElement(
             page_div, "div", attrib={"class": "ocr_carea", "id": f"table_{table_count}", "title": table_bbox}
         )
@@ -1403,7 +1420,7 @@ class XMLExporter:
                         ),
                     },
                 )
-                cell_span.text = cell.value
+                cell_span.text = _xml_text(cell.value)
         return table_count + 1
 
     def _add_formula(self, page_div: ETElement, formula: "Formula", width: int, height: int, formula_count: int) -> int:
@@ -1436,7 +1453,7 @@ class XMLExporter:
                 "title": f"{bbox}; x_wconf {int(round(formula.confidence * 100))}",
             },
         )
-        math.text = formula.value
+        math.text = _xml_text(formula.value)
         return formula_count + 1
 
     def _add_figure(
@@ -1611,8 +1628,8 @@ class XMLExporter:
             for prediction in ordered:
                 if len(prediction.geometry) != 2:
                     raise TypeError("XML export is only available for straight bounding boxes for now.")
-                prediction_bbox = _hocr_bbox(prediction.geometry, width, height)  # type: ignore[arg-type]
-                x_size, x_fsize = _hocr_text_size(prediction.geometry, height, dpi)  # type: ignore[arg-type]
+                prediction_bbox = _hocr_bbox(prediction.geometry, width, height)
+                x_size, x_fsize = _hocr_text_size(prediction.geometry, height, dpi)
                 prediction_div = SubElement(
                     page_div,
                     "div",
@@ -1686,6 +1703,7 @@ class PageExportsMixin:
         page: np.ndarray
         blocks: list["Block"]
         page_idx: int
+        _reading_order_cache: tuple[Any, ...]
         dimensions: tuple[int, int]
         orientation: dict[str, Any]
         language: dict[str, Any]

@@ -37,4 +37,4 @@ class OrientationDataset(AbstractDataset):
         )
 
         # initialize dataset with 0 degree rotation targets
-        self.data: list[tuple[str, np.ndarray]] = [(img_name, np.array([0])) for img_name in os.listdir(self.root)]
+        self.data = [(img_name, np.array([0])) for img_name in os.listdir(self.root)]

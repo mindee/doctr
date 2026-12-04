@@ -71,7 +71,7 @@ class IIIT5K(VisionDataset):
         mat_file = "trainCharBound" if self.train else "testCharBound"
         mat_data = sio.loadmat(os.path.join(tmp_root, f"{mat_file}.mat"))[mat_file][0]
 
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         np_dtype = np.float32
 
         for img_path, label, box_targets in tqdm(
@@ -102,17 +102,18 @@ class IIIT5K(VisionDataset):
             if recognition_task:
                 if " " not in _raw_label:
                     with Image.open(os.path.join(tmp_root, _raw_path)) as pil_img:
-                        self.data.append((np.array(pil_img.convert("RGB")), _raw_label))
+                        samples.append((np.array(pil_img.convert("RGB")), _raw_label))
             elif detection_task:
-                self.data.append((_raw_path, np.asarray(box_targets, dtype=np_dtype)))
+                samples.append((_raw_path, np.asarray(box_targets, dtype=np_dtype)))
             else:
                 # label are casted to list where each char corresponds to the character's bounding box
-                self.data.append((
+                samples.append((
                     _raw_path,
                     dict(boxes=np.asarray(box_targets, dtype=np_dtype), labels=list(_raw_label)),
                 ))
 
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

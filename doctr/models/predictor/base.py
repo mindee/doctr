@@ -5,7 +5,7 @@
 
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal, TypeAlias, cast
 
 import numpy as np
 
@@ -134,7 +134,8 @@ class _OCRPredictor:
         if isinstance(pages, (list, tuple, np.ndarray)):
             # Nothing to decode, hence nothing to skip
             return self._predict_pages(list(pages), **kwargs)
-        return self._document_cls(pages=list(self.stream(pages, on_error=on_error, **kwargs)))  # type: ignore[arg-type]
+        # The KIE predictors stream KIE pages into a KIE document
+        return self._document_cls(pages=list(self.stream(pages, on_error=on_error, **kwargs)))  # ty: ignore[invalid-argument-type]
 
     @staticmethod
     def _skip_page(on_error: OnPageError, page_idx: int, error: Exception) -> None:
@@ -235,7 +236,7 @@ class _OCRPredictor:
         self,
         pages: list[np.ndarray],
     ) -> list[tuple[int, float]]:
-        _, classes, probs = zip(self.page_orientation_predictor(pages))  # type: ignore[misc]
+        _, classes, probs = zip(self.page_orientation_predictor(pages))  # ty: ignore[not-callable]
         # Flatten to list of tuples with (value, confidence)
         page_orientations = [
             (orientation, prob)
@@ -302,9 +303,9 @@ class _OCRPredictor:
             ]
         )
         if not self.preserve_original_coords:
-            # expand if height and width are not equal, then remove the padding
+            # expand to keep the corners of the rotated page (square pages included), then remove the padding
             return [
-                remove_image_padding(rotate_image(page, angle, expand=page.shape[0] != page.shape[1]))
+                remove_image_padding(rotate_image(page, angle, expand=True))
                 for page, angle in zip(pages, origin_pages_orientations)
             ], []
 
@@ -393,17 +394,19 @@ class _OCRPredictor:
     ) -> tuple[list[list[np.ndarray]], list[np.ndarray], list[tuple[int, float]], list[list[int]]]:
         page_counts = [len(page_crops) for page_crops in crops]
         flat_crops = [crop for page_crops in crops for crop in page_crops]
-        flat_orientations, flat_classes, flat_probs = self.crop_orientation_predictor(flat_crops)  # type: ignore[misc]
+        flat_orientations, flat_classes, flat_probs = self.crop_orientation_predictor(flat_crops)  # ty: ignore[not-callable]
         _bounds = np.cumsum([0, *page_counts])
         orientations = [flat_orientations[start:end] for start, end in zip(_bounds[:-1], _bounds[1:])]
         rect_crops = [rectify_crops(page_crops, orientation) for page_crops, orientation in zip(crops, orientations)]
         rect_loc_preds = [
-            rectify_loc_preds(page_loc_preds, orientation) if len(page_loc_preds) > 0 else page_loc_preds
+            cast(np.ndarray, rectify_loc_preds(page_loc_preds, orientation))
+            if len(page_loc_preds) > 0
+            else page_loc_preds
             for page_loc_preds, orientation in zip(loc_preds, orientations)
         ]
         # Flatten to list of tuples with (value, confidence)
         crop_orientations = [(orientation, prob) for orientation, prob in zip(flat_classes, flat_probs)]
-        return rect_crops, rect_loc_preds, crop_orientations, orientations  # type: ignore[return-value]
+        return rect_crops, rect_loc_preds, crop_orientations, orientations
 
     def _predict_font_styles(
         self,

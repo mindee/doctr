@@ -41,7 +41,7 @@ class OCRDataset(AbstractDataset):
         super().__init__(img_folder, **kwargs)
 
         # List images
-        self.data: list[tuple[Path, dict[str, Any]]] = []
+        samples: list[tuple[Path, dict[str, Any]]] = []
         np_dtype = np.float32
         with open(label_file, "rb") as f:
             data = json.load(f)
@@ -55,17 +55,15 @@ class OCRDataset(AbstractDataset):
 
             # handle empty images
             if len(annotations["typed_words"]) == 0:
-                self.data.append((img_name, dict(boxes=np.zeros((0, 4), dtype=np_dtype), labels=[])))
+                samples.append((img_name, dict(boxes=np.zeros((0, 4), dtype=np_dtype), labels=[])))
                 continue
             # Unpack the straight boxes (xmin, ymin, xmax, ymax)
             geoms = [list(map(float, obj["geometry"][:4])) for obj in annotations["typed_words"]]
             if use_polygons:
                 # (x, y) coordinates of top left, top right, bottom right, bottom left corners
-                geoms = [
-                    [geom[:2], [geom[2], geom[1]], geom[2:], [geom[0], geom[3]]]  # type: ignore[list-item]
-                    for geom in geoms
-                ]
+                geoms = [[geom[:2], [geom[2], geom[1]], geom[2:], [geom[0], geom[3]]] for geom in geoms]
 
             text_targets = [obj["value"] for obj in annotations["typed_words"]]
 
-            self.data.append((img_name, dict(boxes=np.asarray(geoms, dtype=np_dtype), labels=text_targets)))
+            samples.append((img_name, dict(boxes=np.asarray(geoms, dtype=np_dtype), labels=text_targets)))
+        self.data = samples

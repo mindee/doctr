@@ -195,7 +195,7 @@ class DBNet(_DBNet, nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        target: list[np.ndarray] | None = None,
+        target: list[dict[str, np.ndarray]] | None = None,
         return_model_output: bool = False,
         return_preds: bool = False,
     ) -> dict[str, torch.Tensor]:
@@ -240,7 +240,7 @@ class DBNet(_DBNet, nn.Module):
         self,
         out_map: torch.Tensor,
         thresh_map: torch.Tensor,
-        target: list[np.ndarray],
+        target: list[dict[str, np.ndarray]],
         gamma: float = 2.0,
         alpha: float = 0.5,
         eps: float = 1e-8,
@@ -265,7 +265,7 @@ class DBNet(_DBNet, nn.Module):
         prob_map = torch.sigmoid(out_map)
         thresh_map = torch.sigmoid(thresh_map)
 
-        targets = self.build_target(target, out_map.shape[1:])  # type: ignore[arg-type]
+        targets = self.build_target(target, out_map.shape[1:])
 
         seg_target, seg_mask = torch.from_numpy(targets[0]), torch.from_numpy(targets[1])
         seg_target, seg_mask = seg_target.to(out_map.device), seg_mask.to(out_map.device)
@@ -307,7 +307,7 @@ class DBNet(_DBNet, nn.Module):
 def _dbnet(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     fpn_layers: list[str],
     backbone_submodule: str | None = None,
     pretrained_backbone: bool = True,
@@ -321,7 +321,7 @@ def _dbnet(
         backbone_fn(pretrained_backbone)
         if not arch.split("_")[1].startswith("resnet")
         # Starting with Imagenet pretrained params introduces some NaNs in layer3 & layer4 of resnet50
-        else backbone_fn(weights=None)  # type: ignore[call-arg]
+        else backbone_fn(weights=None)
     )
     if isinstance(backbone_submodule, str):
         backbone = getattr(backbone, backbone_submodule)

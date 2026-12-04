@@ -108,7 +108,7 @@ def _text_height(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str) 
 def _text_vspan(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str) -> int:
     """Ascender-to-descender span: the vertical extent the "lm" anchor is centered on."""
     try:
-        ascent, descent = font.getmetrics()  # type: ignore[union-attr]
+        ascent, descent = font.getmetrics()  # ty: ignore[missing-union-attribute]
         return max(ascent + descent, 1)
     except AttributeError:  # pragma: no cover - bitmap fonts expose no metrics
         return _text_height(font, text)
@@ -655,7 +655,8 @@ def _render(
     # carries but its text does not. Neither is content, so both are drawn only when the caller asks
     # for placeholders, and then in a tone leaning towards the page itself so they stay quiet under
     # the text that is laid over them.
-    faint: tuple[int, int, int] = tuple((2 * back + fore) // 3 for back, fore in zip(background_color, text_color))  # type: ignore[assignment]
+    (back_r, back_g, back_b), (fore_r, fore_g, fore_b) = background_color, text_color
+    faint = ((2 * back_r + fore_r) // 3, (2 * back_g + fore_g) // 3, (2 * back_b + fore_b) // 3)
     filled: list[tuple[int, int]] = []
     if draw_placeholders:
         for _, _, _, box, entry_words, _ in prepared:

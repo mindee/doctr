@@ -3,6 +3,8 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
+from typing import cast
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -185,7 +187,7 @@ class DCNv2(nn.Module):
         nn.init.uniform_(self.weight, -stdv, stdv)
         nn.init.zeros_(self.bias)
         nn.init.zeros_(self.conv_offset_mask.weight)
-        nn.init.zeros_(self.conv_offset_mask.bias)  # type: ignore[arg-type]
+        nn.init.zeros_(cast(torch.Tensor, self.conv_offset_mask.bias))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.conv_offset_mask(x)
@@ -287,27 +289,31 @@ class FASTConvLayer(nn.Module):
             id_tensor = torch.from_numpy(kernel_value).to(identity.weight.device)
             self.id_tensor = self._pad_to_mxn_tensor(id_tensor)
         kernel = self.id_tensor
-        std = (identity.running_var + identity.eps).sqrt()
-        t = (identity.weight / std).reshape(-1, 1, 1, 1)
-        return kernel * t, identity.bias - identity.running_mean * identity.weight / std  # type: ignore[operator]
+        return self._fold_bn(kernel, identity)
 
     def _fuse_bn_tensor(self, conv: nn.Conv2d, bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
         kernel = conv.weight
         kernel = self._pad_to_mxn_tensor(kernel)
-        std = (bn.running_var + bn.eps).sqrt()  # type: ignore
+        return self._fold_bn(kernel, bn)
+
+    @staticmethod
+    def _fold_bn(kernel: torch.Tensor, bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
+        """Fold a batch norm (with running statistics and affine parameters) into the preceding convolution"""
+        running_mean, running_var = cast(torch.Tensor, bn.running_mean), cast(torch.Tensor, bn.running_var)
+        std = (running_var + bn.eps).sqrt()
         t = (bn.weight / std).reshape(-1, 1, 1, 1)
-        return kernel * t, bn.bias - bn.running_mean * bn.weight / std  # type: ignore[operator]
+        return kernel * t, bn.bias - running_mean * bn.weight / std
 
     def _get_equivalent_kernel_bias(self) -> tuple[torch.Tensor, torch.Tensor]:
         kernel_mxn, bias_mxn = self._fuse_bn_tensor(self.conv, self.bn)
         if self.ver_conv is not None:
-            kernel_mx1, bias_mx1 = self._fuse_bn_tensor(self.ver_conv, self.ver_bn)  # type: ignore[arg-type]
+            kernel_mx1, bias_mx1 = self._fuse_bn_tensor(self.ver_conv, cast(nn.BatchNorm2d, self.ver_bn))
         else:
-            kernel_mx1, bias_mx1 = 0, 0  # type: ignore[assignment]
+            kernel_mx1, bias_mx1 = 0, 0
         if self.hor_conv is not None:
-            kernel_1xn, bias_1xn = self._fuse_bn_tensor(self.hor_conv, self.hor_bn)  # type: ignore[arg-type]
+            kernel_1xn, bias_1xn = self._fuse_bn_tensor(self.hor_conv, cast(nn.BatchNorm2d, self.hor_bn))
         else:
-            kernel_1xn, bias_1xn = 0, 0  # type: ignore[assignment]
+            kernel_1xn, bias_1xn = 0, 0
         kernel_id, bias_id = self._identity_to_conv(self.rbr_identity)
         kernel_mxn = kernel_mxn + kernel_mx1 + kernel_1xn + kernel_id
         bias_mxn = bias_mxn + bias_mx1 + bias_1xn + bias_id
@@ -327,15 +333,15 @@ class FASTConvLayer(nn.Module):
         self.fused_conv = nn.Conv2d(
             in_channels=self.conv.in_channels,
             out_channels=self.conv.out_channels,
-            kernel_size=self.conv.kernel_size,  # type: ignore[arg-type]
-            stride=self.conv.stride,  # type: ignore[arg-type]
-            padding=self.conv.padding,  # type: ignore[arg-type]
-            dilation=self.conv.dilation,  # type: ignore[arg-type]
+            kernel_size=cast(tuple[int, int], self.conv.kernel_size),
+            stride=cast(tuple[int, int], self.conv.stride),
+            padding=cast(tuple[int, int] | str, self.conv.padding),
+            dilation=cast(tuple[int, int], self.conv.dilation),
             groups=self.conv.groups,
             bias=True,
         )
         self.fused_conv.weight.data = kernel
-        self.fused_conv.bias.data = bias  # type: ignore[union-attr]
+        cast(torch.Tensor, self.fused_conv.bias).data = bias
         for para in self.parameters():
             para.detach_()
         for attr in ["conv", "bn", "ver_conv", "ver_bn", "hor_conv", "hor_bn"]:

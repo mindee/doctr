@@ -16,7 +16,7 @@ __all__ = ["split_crops", "remap_preds", "ambiguous_overlaps", "resolve_overlap"
 
 
 def split_crops(
-    crops: list[np.ndarray],
+    crops: list[np.ndarray] | np.ndarray,
     max_ratio: float,
     target_ratio: int,
     split_overlap_ratio: float,

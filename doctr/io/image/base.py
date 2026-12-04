@@ -15,6 +15,27 @@ from doctr.utils.common_types import AbstractFile
 __all__ = ["read_img_as_numpy"]
 
 
+def _scale_to_uint8(img: np.ndarray) -> np.ndarray:
+    """Scale a 32-bit integer or float image to 8 bits, from the range its largest value falls in
+
+    Args:
+        img: a 2D array of integers or floats
+
+    Returns:
+        the image in np.uint8: a float image up to 1 is read as 0 to 1, values up to 255 are kept,
+        up to 65535 they are read as 16-bit ones, and above that the largest one becomes white
+    """
+    values: np.ndarray = np.nan_to_num(img.astype(np.float64), posinf=0, neginf=0)
+    peak = values.max()
+    if img.dtype.kind == "f" and peak <= 1:
+        values *= 255
+    elif peak > 65535:
+        values *= 255 / peak
+    elif peak > 255:
+        values /= 256
+    return np.clip(values, 0, 255).astype(np.uint8)
+
+
 def _pil_to_rgb_array(pil_img: Image.Image) -> np.ndarray:
     """Convert a PIL image to an RGB array, with its EXIF orientation applied (like `cv2.imdecode` does)
     and transparent pixels placed on a white background
@@ -30,6 +51,8 @@ def _pil_to_rgb_array(pil_img: Image.Image) -> np.ndarray:
     if pil_img.mode.startswith("I;16"):
         # Converting a 16-bit image to RGB clips its values to 255: scale them to 8 bits like `cv2.imdecode` does
         pil_img = Image.fromarray((np.asarray(pil_img) >> 8).astype(np.uint8))
+    elif pil_img.mode in ("I", "F"):
+        pil_img = Image.fromarray(_scale_to_uint8(np.asarray(pil_img)))
     if not has_transparency:
         return np.array(pil_img.convert("RGB"))
     rgba = np.asarray(pil_img if pil_img.mode == "RGBA" else pil_img.convert("RGBA"))
@@ -45,14 +68,22 @@ def _pil_to_rgb_array(pil_img: Image.Image) -> np.ndarray:
     return cv2.bitwise_not(rgb, dst=rgb)
 
 
-def _decode_transparent_img(content: bytes) -> np.ndarray | None:
-    """Decode an image with transparency over a white background, in RGB order (None if it has no transparency)"""
+def _decode_with_pillow(content: bytes, only_transparent: bool = False) -> np.ndarray | None:
+    """Decode an image with Pillow in RGB order, with transparency over a white background
+
+    Args:
+        content: the bytes of the image file
+        only_transparent: whether to leave an image without transparency (None) to OpenCV
+
+    Returns:
+        the image as a numpy array of shape H x W x 3, or None if it is not decoded
+    """
     try:
         with Image.open(BytesIO(content)) as pil_img:
-            if not pil_img.has_transparency_data:
+            if only_transparent and not pil_img.has_transparency_data:
                 return None
             return _pil_to_rgb_array(pil_img)
-    except (OSError, ValueError, Image.DecompressionBombError):  # left to OpenCV
+    except (OSError, ValueError, Image.DecompressionBombError):
         return None
 
 
@@ -78,15 +109,19 @@ def read_img_as_numpy(
         if not Path(file).is_file():
             raise FileNotFoundError(f"unable to access {file}")
         content = Path(file).read_bytes()
-    elif isinstance(file, bytes):
-        content = file
+    elif isinstance(file, (bytes, bytearray, memoryview)):
+        content = bytes(file)
     else:
         raise TypeError("unsupported object type for argument 'file'")
 
-    img = _decode_transparent_img(content)
+    img = _decode_with_pillow(content, only_transparent=True)
     is_rgb = img is not None
     if img is None:
         img = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        # A format OpenCV does not decode (TGA, PCX, SGI, PSD, ...) or only in some builds (JPEG 2000)
+        img = _decode_with_pillow(content)
+        is_rgb = img is not None
 
     # Validity check
     if img is None:

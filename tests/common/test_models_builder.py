@@ -705,6 +705,19 @@ def test_documentbuilder_tables_assigned_words():
     assert _words(page) == ["caption"]
     json.dumps(page.export())
 
+    # A cell spanning two rows keeps its span (written as rowspan by the HTML export)
+    cells = [
+        {**_table_cell(0.10, 0.10, 0.25, 0.32, 0, 1, 0, 0), "words": [0]},
+        {**_table_cell(0.28, 0.10, 0.45, 0.20, 0, 0, 1, 1), "words": [1]},
+        {**_table_cell(0.28, 0.22, 0.45, 0.32, 1, 1, 1, 1), "words": [2]},
+    ]
+    table = builder.DocumentBuilder()(*_word_args(words, boxes), tables=[[{"cells": cells}]]).pages[0].tables[0]
+    assert [(cell.row_start, cell.row_end, cell.col_start, cell.col_end) for cell in table.cells] == [
+        (0, 1, 0, 0),
+        (0, 0, 1, 1),
+        (1, 1, 1, 1),
+    ]
+
 
 @pytest.mark.parametrize(
     "words, boxes, grids, tables",

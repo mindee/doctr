@@ -62,7 +62,7 @@ class SVT(VisionDataset):
             )
 
         self.train = train
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         np_dtype = np.float32
 
         # Load xml data
@@ -100,10 +100,10 @@ class SVT(VisionDataset):
                 # x_min, y_min, x_max, y_max
                 _boxes = [
                     [
-                        float(rect.attrib["x"]),  # type: ignore[list-item]
-                        float(rect.attrib["y"]),  # type: ignore[list-item]
-                        float(rect.attrib["x"]) + float(rect.attrib["width"]),  # type: ignore[list-item]
-                        float(rect.attrib["y"]) + float(rect.attrib["height"]),  # type: ignore[list-item]
+                        float(rect.attrib["x"]),
+                        float(rect.attrib["y"]),
+                        float(rect.attrib["x"]) + float(rect.attrib["width"]),
+                        float(rect.attrib["y"]) + float(rect.attrib["height"]),
                     ]
                     for rect in rectangles
                 ]
@@ -116,13 +116,14 @@ class SVT(VisionDataset):
                 crops = crop_bboxes_from_image(img_path=os.path.join(tmp_root, img_name), geoms=boxes)
                 for crop, label in zip(crops, labels):
                     if crop.shape[0] > 0 and crop.shape[1] > 0 and label and " " not in label:
-                        self.data.append((crop, label))
+                        samples.append((crop, label))
             elif detection_task:
-                self.data.append((img_name, boxes))
+                samples.append((img_name, boxes))
             else:
-                self.data.append((img_name, dict(boxes=boxes, labels=labels)))
+                samples.append((img_name, dict(boxes=boxes, labels=labels)))
 
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

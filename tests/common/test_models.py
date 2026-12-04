@@ -221,6 +221,23 @@ def test_detect_straightened():
     assert calls == []
 
 
+@pytest.mark.parametrize("shape", [(64, 64), (64, 96)])
+def test_straighten_pages_expand(shape):
+    # The page is expanded before the rotation whatever its shape, so that no content is cropped
+    predictor = _OCRPredictor.__new__(_OCRPredictor)
+    predictor.preserve_original_coords = False
+    page = np.full((*shape, 3), 255, dtype=np.uint8)
+    out, m_invs = predictor._straighten_pages([page], [], [(0, 1.0)], [30])
+    assert m_invs == []
+    exp_h, exp_w = geometry.compute_expanded_shape(shape, 30)
+    assert out[0].shape[0] >= exp_h - 1 and out[0].shape[1] >= exp_w - 1
+    # The whole content is kept (up to the interpolation of the borders)
+    assert np.count_nonzero(out[0].any(axis=-1)) >= 0.97 * shape[0] * shape[1]
+    # A straight page is left unchanged
+    out, _ = predictor._straighten_pages([page], [], [(0, 1.0)], [0])
+    assert np.array_equal(out[0], page)
+
+
 def test_align_hook_output():
     boxes = [
         np.array([[0.1, 0.1, 0.2, 0.2], [0.5, 0.5, 0.6, 0.6], [0.8, 0.1, 0.9, 0.2]], dtype=np.float32),

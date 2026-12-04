@@ -430,6 +430,10 @@ def test_page_export_as_markdown():
     page = _page([_line_at("*bold* #tag [link]", 0.1, 0.1, 0.9, 0.15)])
     assert page.export_as_markdown() == "\\*bold\\* \\#tag \\[link\\]"
     assert page.export_as_markdown(escape=False) == "*bold* #tag [link]"
+    # A named character reference is escaped too, to keep the OCR text as is
+    page = _page([_line_at("&copy; 2024 R&D", 0.1, 0.1, 0.9, 0.15)])
+    assert page.export_as_markdown() == "\\&copy; 2024 R&D"
+    assert page.export_as_markdown(escape=False) == "&copy; 2024 R&D"
     # Empty pages export to an empty string
     assert elements.Page(np.zeros((10, 10, 3), dtype=np.uint8), [], 0, (1000, 800)).export_as_markdown() == ""
 
@@ -469,6 +473,11 @@ def test_markdown_finalize_line(line, expected):
         # E-mail addresses are kept as is, so Asciidoctor links the whole address
         ("mail jane_doe@example.com", "mail jane_doe@example.com"),
         ("<john+tag@example.com>", "&#60;john+tag@example.com&#62;"),
+        # AsciiDoc replaces these with a symbol, a dash or an ellipsis
+        ("(C) Paris (R) (TM)", "&#40;C) Paris &#40;R) &#40;TM)"),
+        ("pages 3--7 -- end", "pages 3&#45;-7 &#45;- end"),
+        ("Wait... 12....", "Wait&#46;.. 12&#46;&#46;.."),
+        ("(c) (A) a-b 1..2", "(c) (A) a-b 1..2"),
     ],
 )
 def test_asciidoc_escape_text(text, expected):
@@ -494,6 +503,39 @@ def test_asciidoc_escape_text(text, expected):
 )
 def test_asciidoc_finalize_line(line, expected):
     assert AsciiDocExporter().finalize_line(line) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # "~~~" at the start of a line opens a code block, and "~~text~~" is struck through
+        ("~~~", "\\~\\~\\~"),
+        ("~~old~~ price", "\\~\\~old\\~\\~ price"),
+        ("~5 min", "\\~5 min"),
+    ],
+)
+def test_markdown_escape_text_tilde(text, expected):
+    exporter = MarkdownExporter()
+    assert exporter.finalize_line(exporter.escape_text(text)) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("&copy; 2024", "\\&copy; 2024"),
+        ("use &amp; and &lt;div&gt;", "use \\&amp; and \\&lt;div\\&gt;"),
+        ("&nbsp;&nbsp;", "\\&nbsp;\\&nbsp;"),
+        ("R&D", "R&D"),
+        ("AT&T Inc.", "AT&T Inc."),
+        ("Q&A; session", "Q&A; session"),
+        ("fish & chips;", "fish & chips;"),
+        ("&;", "&;"),
+        ("&1;", "&1;"),
+    ],
+)
+def test_markdown_escape_text_entity(text, expected):
+    # Markdown reads "&copy;" as the character: the ampersand of such a reference is escaped, any other one is kept
+    assert MarkdownExporter().escape_text(text) == expected
 
 
 def test_page_export_list_items():
@@ -739,6 +781,31 @@ def test_table_html_export_spans():
 
 
 # --- XML / JSON ------------------------------------------------------------------------------------------------------
+
+
+def test_xml_export_without_invalid_characters():
+    text = "a\x00b\x1bc\x08d\ud800e\ufffef"
+    cells = [elements.TableCell(text, 0.9, ((0.1, 0.6), (0.4, 0.65)), 0, 0, 0, 0)]
+    table = elements.Table(cells=cells, num_rows=1, num_cols=1, geometry=((0.1, 0.6), (0.4, 0.65)))
+    formula = elements.Formula(text, 0.8, ((0.3, 0.22), (0.7, 0.32)), 0.9)
+    page = elements.Page(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        [elements.Block(lines=[_line_at(text, 0.1, 0.1, 0.9, 0.15)])],
+        0,
+        (1000, 800),
+        tables=[table],
+        formulas=[formula],
+    )
+    kie = elements.KIEPage(
+        np.zeros((10, 10, 3), dtype=np.uint8),
+        {CLASS_NAME: [elements.Prediction(text, 0.9, ((0.1, 0.1), (0.9, 0.2)), 0.9, {"value": 0, "confidence": None})]},
+        0,
+        (1000, 800),
+    )
+    for xml_bytes in (page.export_as_xml()[0], kie.export_as_xml()[0]):
+        texts = [e.text for e in ET.fromstring(xml_bytes).iter() if e.text and e.text.strip()]
+        assert "abcdef" in texts
+        assert all(not re.search("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800\ufffe]", t) for t in texts)
 
 
 def test_xml_export():
@@ -1016,7 +1083,7 @@ def test_page_export_images_fallbacks():
             'Fig [1], "a" <b>',
             ['.Fig &#91;1&#93;, "a" &#60;b&#62;\nimage::data:image/png;base64,', '["Fig [1], \\"a\\" <b>"]'],
         ),
-        (AsciiDocExporter, True, "... continued", [".{empty}... continued\nimage::data:image/png;base64,"]),
+        (AsciiDocExporter, True, "... continued", [".&#46;.. continued\nimage::data:image/png;base64,"]),
         (AsciiDocExporter, True, None, ["image::data:image/png;base64,", "[]\n\nThe trend continued"]),
         (
             HTMLExporter,

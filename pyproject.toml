@@ -36,7 +36,7 @@ dependencies = [
     "torch>=2.11.0,<3.0.0",
     "torchvision>=0.26.0",
     "onnx>=1.12.0,<3.0.0",
-    # For proper typing, mypy needs numpy>=1.20.0 (cf. https://github.com/numpy/numpy/pull/16515)
+    # For proper typing, numpy>=1.20.0 is needed (cf. https://github.com/numpy/numpy/pull/16515)
     # Additional typing support is brought by numpy>=1.22.4, but core build sticks to >=1.16.0
     "numpy>=1.16.0,<3.0.0",
     "scipy>=1.4.0,<2.0.0",
@@ -83,7 +83,7 @@ testing = [
 ]
 quality = [
     "ruff>=0.1.5",
-    "mypy>=0.812",
+    "ty>=1.0",
     "pre-commit>=2.17.0",
 ]
 docs = [
@@ -117,7 +117,7 @@ dev = [
     "pandas>=2.0.0",
     # Quality
     "ruff>=0.3.0",
-    "mypy>=1.0",
+    "ty>=1.0",
     "pre-commit>=3.0.0",
     # Docs
     "sphinx>=8.0.0",
@@ -147,37 +147,23 @@ exclude = ["api*", "demo*", "docs*", "notebooks*", "references*", "scripts*", "t
 [tool.setuptools.package-data]
 doctr = ["py.typed"]
 
-[tool.mypy]
-files = "doctr/"
-show_error_codes = true
-pretty = true
-warn_unused_ignores = true
-warn_redundant_casts = true
-no_implicit_optional = true
-check_untyped_defs = true
-implicit_reexport = false
+[tool.ty.environment]
+python-version = "3.11"
 
-[[tool.mypy.overrides]]
-module = [
-	"anyascii.*",
-	"torchvision.*",
-    "onnxruntime.*",
-	"PIL.*",
-	"tqdm.*",
-	"scipy.*",
-	"cv2.*",
-	"h5py.*",
-	"matplotlib.*",
-	"pyclipper.*",
-	"shapely.*",
-	"mplcursors.*",
-	"weasyprint.*",
-	"huggingface_hub.*",
-	"pypdfium2.*",
-	"rapidfuzz.*",
-	"langdetect.*",
-]
-ignore_missing_imports = true
+[tool.ty.src]
+include = ["doctr"]
+
+[tool.ty.analysis]
+# Compiled modules without type information: their members are typed as `Any`
+replace-imports-with-any = ["pyclipper"]
+# Suppressions are `# ty: ignore[<rule>]` comments only
+respect-type-ignore-comments = false
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
 
 [tool.ruff]
 exclude = [".git", "venv*", "build", "**/__init__.py"]

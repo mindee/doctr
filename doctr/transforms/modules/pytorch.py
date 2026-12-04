@@ -5,6 +5,7 @@
 
 import math
 from collections.abc import Sequence
+from typing import cast
 
 import numpy as np
 import torch
@@ -52,6 +53,8 @@ class Resize(T.Resize):
             if True, the image will be resized to fit within the target size while maintaining its aspect ratio
         symmetric_pad: whether to symmetrically pad the image to the target size,
             if True, the image will be padded equally on both sides to fit the target size
+        pad: whether to pad the image to the target size when the aspect ratio is preserved, if False the image is
+            only resized to fit within the target size (e.g. to augment it at this scale before padding it)
         return_padding_mask: whether to return a boolean mask alongside the image, with True on valid
             (image content) pixels and False on padded areas. This matches how masks propagate through the
             other transforms (padding and rotation fill new areas with False).
@@ -63,11 +66,13 @@ class Resize(T.Resize):
         interpolation=F.InterpolationMode.BILINEAR,
         preserve_aspect_ratio: bool = False,
         symmetric_pad: bool = False,
+        pad: bool = True,
         return_padding_mask: bool = False,
     ) -> None:
         super().__init__(size if isinstance(size, (list, tuple)) else (size, size), interpolation, antialias=True)
         self.preserve_aspect_ratio = preserve_aspect_ratio
         self.symmetric_pad = symmetric_pad
+        self.pad = pad
         self.return_padding_mask = return_padding_mask
 
     def _resize_target(
@@ -102,7 +107,7 @@ class Resize(T.Resize):
 
         return np.clip(target, 0, 1)
 
-    def forward(
+    def forward(  # ty: ignore[lost-keyword-for-regular-parameter]
         self,
         sample: Sample,
     ) -> Sample:
@@ -124,7 +129,7 @@ class Resize(T.Resize):
             # We can use with the regular resize
             img = super().forward(img)
 
-            if resize_mask:
+            if resize_mask and mask is not None:
                 mask = F.resize(
                     mask,
                     self.size,
@@ -146,15 +151,16 @@ class Resize(T.Resize):
 
         else:
             # Resize
+            # Multiply before dividing: an exact size is not truncated by a float error (e.g. 32 / (32 / 99) < 99)
             if actual_ratio > target_ratio:
-                tmp_size = (self.size[0], max(int(self.size[0] / actual_ratio), 1))
+                tmp_size = [self.size[0], max(int(self.size[0] * img.shape[-1] / img.shape[-2]), 1)]
             else:
-                tmp_size = (max(int(self.size[1] * actual_ratio), 1), self.size[1])
+                tmp_size = [max(int(self.size[1] * img.shape[-2] / img.shape[-1]), 1), self.size[1]]
 
             # Scale image
             img = F.resize(img, tmp_size, self.interpolation, antialias=True)
 
-            if resize_mask:
+            if resize_mask and mask is not None:
                 mask = F.resize(
                     mask,
                     tmp_size,
@@ -164,7 +170,11 @@ class Resize(T.Resize):
 
             raw_shape = img.shape[-2:]
 
-            if isinstance(self.size, (tuple, list)):
+            if not self.pad and self.return_padding_mask:
+                # No padding: every pixel is valid image content
+                padding_mask = torch.ones(tmp_size, dtype=torch.bool, device=img.device)
+
+            if self.pad and isinstance(self.size, (tuple, list)):
                 # Pad (inverted in pytorch)
                 _pad = (0, self.size[1] - img.shape[-1], 0, self.size[0] - img.shape[-2])
 
@@ -186,7 +196,7 @@ class Resize(T.Resize):
 
             # In case boxes are provided, resize boxes if needed (for detection task if preserve aspect ratio)
             if target is not None:
-                if self.symmetric_pad:
+                if self.pad and self.symmetric_pad:
                     offset = (
                         half_pad[0] / img.shape[-1],
                         half_pad[1] / img.shape[-2],
@@ -194,7 +204,7 @@ class Resize(T.Resize):
                 else:
                     offset = (0, 0)
 
-                if isinstance(target, str) or (isinstance(target, np.ndarray) and target.ndim < 2):
+                if isinstance(target, (str, int, np.integer)) or (isinstance(target, np.ndarray) and target.ndim < 2):
                     # Special case for class targets (e.g. orientation, font style), which are not boxes to resize
                     pass
                 elif isinstance(target, dict):
@@ -203,7 +213,7 @@ class Resize(T.Resize):
                             arr,
                             raw_shape,
                             img.shape[-2:],
-                            symmetric_pad=self.symmetric_pad,
+                            symmetric_pad=self.pad and self.symmetric_pad,
                             offset=offset,
                         )
                         for cls_name, arr in target.items()
@@ -213,7 +223,7 @@ class Resize(T.Resize):
                         target,
                         raw_shape,
                         img.shape[-2:],
-                        symmetric_pad=self.symmetric_pad,
+                        symmetric_pad=self.pad and self.symmetric_pad,
                         offset=offset,
                     )
 
@@ -230,6 +240,8 @@ class Resize(T.Resize):
         _repr = f"output_size={self.size}, interpolation='{interpolate_str}'"
         if self.preserve_aspect_ratio:
             _repr += f", preserve_aspect_ratio={self.preserve_aspect_ratio}, symmetric_pad={self.symmetric_pad}"
+            if not self.pad:
+                _repr += ", pad=False"
         return f"{self.__class__.__name__}({_repr})"
 
 
@@ -338,7 +350,7 @@ class RandomHorizontalFlip(T.RandomHorizontalFlip):
             _target[..., 0] = 1 - target[..., 0]
         return _target
 
-    def forward(self, sample: Sample) -> Sample:
+    def forward(self, sample: Sample) -> Sample:  # ty: ignore[lost-keyword-for-regular-parameter]
         if torch.rand(1) < self.p:
             img = F.hflip(sample.image)
             mask = F.hflip(sample.mask) if sample.mask is not None else None
@@ -703,7 +715,7 @@ class JPEGCompression(torch.nn.Module):
         img = sample.image
         quality = int(torch.randint(self.quality_range[0], self.quality_range[1] + 1, (1,)))
         as_uint8 = img if img.dtype == torch.uint8 else (img * 255).round().clamp(0, 255).to(torch.uint8)
-        out = decode_jpeg(encode_jpeg(as_uint8.cpu(), quality=quality)).to(img.device)
+        out = cast(torch.Tensor, decode_jpeg(encode_jpeg(as_uint8.cpu(), quality=quality))).to(img.device)
         return sample.replace(image=out if img.dtype == torch.uint8 else out.to(img.dtype) / 255)
 
     def extra_repr(self) -> str:

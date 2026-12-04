@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
+from PIL import Image, ImageFile
 
 from doctr import io
 from doctr.io import sources
@@ -57,6 +57,17 @@ def test_pdf_source(mock_pdf):
         source[-3]
     with pytest.raises(TypeError):
         source["0"]
+
+
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_pdf_source_bytes_like(mock_pdf, buffer_type):
+    with open(mock_pdf, "rb") as f:
+        content = f.read()
+
+    expected = io.read_pdf(content)
+    for pages in (io.read_pdf(buffer_type(content)), io.DocumentFile.from_pdf(buffer_type(content))):
+        assert len(pages) == len(expected)
+        assert all(np.array_equal(page, other) for page, other in zip(pages, expected))
 
 
 def test_pdf_source_fails_eagerly(tmp_path):
@@ -232,6 +243,17 @@ def test_pdf_source_thread_safety(mock_pdf, monkeypatch):
     assert all(np.array_equal(page, ref) for page, ref in zip(source, expected))
 
 
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_image_source_bytes_like(tmp_path, buffer_type):
+    path = tmp_path / "img.png"
+    Image.fromarray(np.full((20, 30, 3), 100, dtype=np.uint8)).save(path)
+    content = path.read_bytes()
+
+    for files in (buffer_type(content), [buffer_type(content)]):
+        pages = io.DocumentFile.from_images(files)
+        assert len(pages) == 1 and pages[0].shape == (20, 30, 3)
+
+
 def test_image_source(image_folder):
     files = sorted(str(path) for path in image_folder.glob("page_*"))
     source = io.ImageSource(files)
@@ -266,7 +288,9 @@ def test_image_source(image_folder):
         io.ImageSource([123])
 
 
-def test_image_source_invalid_image_names_the_file(image_folder, tmp_path):
+def test_image_source_invalid_image_names_the_file(image_folder, tmp_path, monkeypatch):
+    # WeasyPrint sets Pillow's `LOAD_TRUNCATED_IMAGES` when it is imported
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
     # files that are not images fail when the source is built, from their header only
     with pytest.raises(io.PageDecodeError, match="notes.txt"):
         io.ImageSource([image_folder / "page_0.png", image_folder / "notes.txt"])
@@ -456,6 +480,8 @@ def test_document_file_lazy(mock_pdf, image_folder):
 
 
 def test_document_file_from_files(mock_pdf, image_folder, tmp_path, caplog, monkeypatch):
+    # WeasyPrint sets Pillow's `LOAD_TRUNCATED_IMAGES` when it is imported
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
     pdf_bytes = Path(mock_pdf).read_bytes()
     image = str(image_folder / "page_0.png")
 

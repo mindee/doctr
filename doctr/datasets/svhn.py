@@ -72,7 +72,7 @@ class SVHN(VisionDataset):
             )
 
         self.train = train
-        self.data: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
+        samples: list[tuple[str | np.ndarray, str | dict[str, Any] | np.ndarray]] = []
         np_dtype = np.float32
 
         tmp_root = os.path.join(self.root, "train" if train else "test")
@@ -131,13 +131,14 @@ class SVHN(VisionDataset):
                     crops = crop_bboxes_from_image(img_path=os.path.join(tmp_root, img_name), geoms=box_targets)
                     for crop, label in zip(crops, label_targets):
                         if crop.shape[0] > 0 and crop.shape[1] > 0 and len(label) > 0 and " " not in label:
-                            self.data.append((crop, label))
+                            samples.append((crop, label))
                 elif detection_task:
-                    self.data.append((img_name, box_targets))
+                    samples.append((img_name, box_targets))
                 else:
-                    self.data.append((img_name, dict(boxes=box_targets, labels=label_targets)))
+                    samples.append((img_name, dict(boxes=box_targets, labels=label_targets)))
 
         self.root = tmp_root
+        self.data = samples
 
     def extra_repr(self) -> str:
         return f"train={self.train}"

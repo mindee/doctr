@@ -240,7 +240,7 @@ class VIPTR(RecognitionModel, nn.Module):
 def _viptr(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     layer: str,
     pretrained_backbone: bool = True,
     ignore_keys: list[str] | None = None,
@@ -255,7 +255,7 @@ def _viptr(
 
     # Feature extractor
     feat_extractor = IntermediateLayerGetter(
-        backbone_fn(pretrained_backbone, input_shape=_cfg["input_shape"]),  # type: ignore[call-arg]
+        backbone_fn(pretrained_backbone, input_shape=_cfg["input_shape"]),
         {layer: "features"},
     )
 

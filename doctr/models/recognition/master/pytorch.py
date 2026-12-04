@@ -345,7 +345,7 @@ class MASTERPostProcessor(_MASTERPostProcessor):
 def _master(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     layer: str,
     pretrained_backbone: bool = True,
     ignore_keys: list[str] | None = None,

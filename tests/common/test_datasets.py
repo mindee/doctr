@@ -88,6 +88,52 @@ def test_visiondataset():
     assert repr(dataset) == "VisionDataset()"
 
 
+def test_packed_samples(mock_image_path):
+    import pickle
+
+    from doctr.datasets.datasets.base import _PackedSamples
+
+    samples = [
+        ("a.jpg", "label"),
+        ("b.jpg", np.array([[0, 0, 1, 1]], dtype=np.float32)),
+        ("c.jpg", {"boxes": np.zeros((0, 4)), "labels": []}),
+        (np.zeros((2, 3, 3), dtype=np.uint8), ("text", ["x"])),
+    ]
+    packed = _PackedSamples(samples[:2])
+    packed.append(samples[2])
+    packed.extend(samples[3:])
+    assert len(packed) == 4
+    assert packed[0] == ("a.jpg", "label") and packed[-4] == packed[0]
+    assert np.array_equal(packed[1][1], samples[1][1]) and packed[2][1]["labels"] == []
+    assert np.array_equal(packed[3][0], samples[3][0]) and packed[3][1] == ("text", ["x"])
+    assert [name for name, _ in packed[:3]] == ["a.jpg", "b.jpg", "c.jpg"] == [name for name, _ in list(packed)[:3]]
+    with pytest.raises(IndexError):
+        packed[4]
+    # Each read is a new object: the stored sample cannot be modified through it
+    packed[2][1]["labels"].append("A")
+    assert packed[2][1]["labels"] == []
+    # It is sent to the DataLoader workers as is (spawn / distributed training)
+    assert pickle.loads(pickle.dumps(packed))[0] == ("a.jpg", "label")
+
+    # A dataset stores its samples packed, whatever is assigned to `data`
+    ds = datasets.datasets.AbstractDataset(Path(mock_image_path).parent)
+    assert len(ds) == 0 and isinstance(ds.data, _PackedSamples)
+    ds.data = [(Path(mock_image_path).name, np.array([0]))]
+    ds.data.append((Path(mock_image_path).name, np.array([1])))
+    assert isinstance(ds.data, _PackedSamples) and len(ds) == 2
+    assert np.array_equal(ds[1].target, np.array([1]))
+
+    # Stored samples cannot be changed in place
+    for change in (
+        lambda: ds.data.__setitem__(0, ds.data[1]),
+        lambda: ds.data.__delitem__(0),
+        lambda: ds.data.__iadd__([ds.data[1]]),
+    ):
+        with pytest.raises(TypeError, match="cannot be changed in place"):
+            change()
+    assert len(ds) == 2
+
+
 def test_abstractdataset(mock_image_path):
     with pytest.raises(ValueError):
         datasets.datasets.AbstractDataset("my/fantasy/folder")

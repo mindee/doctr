@@ -146,6 +146,10 @@ def encode_string(
     """
     table = _vocab_lookup_table(vocab if isinstance(vocab, str) else tuple(vocab))
     tokens = _split_tokens(input_string, vocab)
+    if not all(token in table for token in tokens):
+        # The vocabs are NFC: a label written with other code points (e.g. the precomposed 'क़' instead of 'क' + nukta)
+        # is encoded through its NFC form
+        tokens = _split_tokens(unicodedata.normalize("NFC", input_string), vocab)
     try:
         return [table[token] for token in tokens]
     except KeyError as e:
@@ -255,10 +259,12 @@ def convert_target_to_relative(
     Returns:
         The image and the target in relative coordinates
     """
+    # The image is a tensor of the framework
+    img_shape = get_img_shape(img)  # ty: ignore[invalid-argument-type]
     if isinstance(target, np.ndarray):
-        target = convert_to_relative_coords(target, get_img_shape(img))  # type: ignore[arg-type]
+        target = convert_to_relative_coords(target, img_shape)
     else:
-        target["boxes"] = convert_to_relative_coords(target["boxes"], get_img_shape(img))  # type: ignore[arg-type]
+        target["boxes"] = convert_to_relative_coords(target["boxes"], img_shape)
     return img, target
 
 

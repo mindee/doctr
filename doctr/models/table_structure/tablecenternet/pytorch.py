@@ -274,7 +274,7 @@ class TableCenterNet(nn.Module, _TableCenterNet):
         layers = self.dla_up(feats)
         y = [layers[i].clone() for i in range(self.last_level - self.first_level)]
         self.ida_up(y, 0, len(y))
-        return {head: self.__getattr__(head)(y[-1]) for head in self.heads}  # type: ignore[operator]
+        return {head: getattr(self, head)(y[-1]) for head in self.heads}
 
     @torch.compiler.disable
     def _decode(self, heads: dict[str, torch.Tensor]) -> dict[str, Any]:

@@ -33,7 +33,7 @@ jobs:
           ruff --version
           ruff check --diff .
 
-  mypy:
+  ty:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -48,16 +48,9 @@ jobs:
           python-version: ${{ matrix.python }}
           extras: dev
           cache-models: "false"
-      - name: Install mypy
-        run: pip install mypy --upgrade
-      - name: Cache mypy
-        uses: actions/cache@v6
-        with:
-          path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}-${{ github.sha }}
-          restore-keys: |
-            mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}-
-      - name: Run mypy
+      - name: Install ty
+        run: pip install ty --upgrade
+      - name: Run ty
         run: |
-          mypy --version
-          mypy
+          ty --version
+          ty check --python "$(command -v python)" --output-format github
