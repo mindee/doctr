@@ -232,6 +232,17 @@ def test_pdf_source_thread_safety(mock_pdf, monkeypatch):
     assert all(np.array_equal(page, ref) for page, ref in zip(source, expected))
 
 
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_image_source_bytes_like(tmp_path, buffer_type):
+    path = tmp_path / "img.png"
+    Image.fromarray(np.full((20, 30, 3), 100, dtype=np.uint8)).save(path)
+    content = path.read_bytes()
+
+    for files in (buffer_type(content), [buffer_type(content)]):
+        pages = io.DocumentFile.from_images(files)
+        assert len(pages) == 1 and pages[0].shape == (20, 30, 3)
+
+
 def test_image_source(image_folder):
     files = sorted(str(path) for path in image_folder.glob("page_*"))
     source = io.ImageSource(files)

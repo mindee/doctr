@@ -457,7 +457,10 @@ class ImageSource(PageSource):
 
     def __init__(self, files: Sequence[AbstractFile] | AbstractFile, **kwargs: Any) -> None:
         self.files: list[AbstractFile] = []
-        for file in [files] if isinstance(files, (str, Path, bytes)) else files:
+        for file in [files] if isinstance(files, (str, Path, bytes, bytearray, memoryview)) else files:
+            if isinstance(file, (bytearray, memoryview)):
+                # kept as bytes: the content of the buffer may change before the page is decoded
+                file = bytes(file)
             if isinstance(file, (str, Path)):
                 path = Path(file)
                 if path.is_dir():
