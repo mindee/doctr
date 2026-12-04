@@ -206,7 +206,9 @@ class _FAST(BaseModel):
                     seg_mask[idx, class_idx] = False
 
                 # Absolute bounding boxes
-                abs_boxes = _tgt.copy()
+                # Declared as plain arrays: rows of `abs_boxes` / `polys` are iterated below
+                abs_boxes: np.ndarray = _tgt.copy()
+                polys: np.ndarray
 
                 if abs_boxes.ndim == 3:
                     abs_boxes[:, :, 0] *= w
