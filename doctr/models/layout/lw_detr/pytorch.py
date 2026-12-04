@@ -6,7 +6,7 @@
 import math
 from collections.abc import Callable
 from copy import deepcopy
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -366,8 +366,8 @@ class LWDETR(nn.Module, _LWDETR):
         # Initialize the iterative refinement heads to predict zero deltas (i.e. identity refinement)
         # at the start of training, to stabilize training in the early stages when the encoder proposals are still noisy
         with torch.no_grad():
-            for head in [self.bbox_embed, *self.enc_out_bbox_embed]:
-                last = head.layers[-1]
+            for head in [self.bbox_embed, *cast(list[LWDETRHead], list(self.enc_out_bbox_embed))]:
+                last = cast(nn.Linear, head.layers[-1])
                 last.weight.zero_()
                 last.bias.zero_()
                 last.bias[5] = 1.0  # cosθ of the rotation delta -> identity rotation
@@ -796,7 +796,7 @@ class LWDETR(nn.Module, _LWDETR):
 def _lw_detr(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     ignore_keys: list[str] | None = None,
     **kwargs: Any,
 ) -> LWDETR:
@@ -808,7 +808,7 @@ def _lw_detr(
     kwargs.pop("class_names")
 
     # Build the feature extractor
-    backbone = backbone_fn(  # type: ignore[call-arg]
+    backbone = backbone_fn(
         False,
         include_top=False,
         input_shape=default_cfgs[arch]["input_shape"],

@@ -73,7 +73,7 @@ class ArtefactDetector(_BasePredictor):
                 org_height, org_width = img.shape[:2]
                 width_scale, height_scale = org_width / self.input_shape[2], org_height / self.input_shape[1]
                 for res in out:
-                    sample_results = []
+                    sample_results: list[dict[str, Any]] = []
                     for row in np.transpose(np.squeeze(res)):
                         classes_scores = row[4:]
                         max_score = np.amax(classes_scores)
@@ -97,7 +97,7 @@ class ArtefactDetector(_BasePredictor):
                     boxes = np.array([res["box"] for res in sample_results], dtype=int).reshape(-1, 4)
                     boxes[:, 2:] -= boxes[:, :2]
                     scores = [res["confidence"] for res in sample_results]
-                    keep_indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores, self.conf_threshold, self.iou_threshold)  # type: ignore[arg-type]
+                    keep_indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores, self.conf_threshold, self.iou_threshold)
                     sample_results = [sample_results[i] for i in keep_indices]
 
                     results.append(sample_results)

@@ -536,7 +536,7 @@ class PARSeqPostProcessor(_PARSeqPostProcessor):
 def _parseq(
     arch: str,
     pretrained: bool,
-    backbone_fn: Callable[[bool], nn.Module],
+    backbone_fn: Callable[..., nn.Module],
     layer: str,
     ignore_keys: list[str] | None = None,
     **kwargs: Any,
@@ -553,7 +553,7 @@ def _parseq(
     # Feature extractor
     feat_extractor = IntermediateLayerGetter(
         # NOTE: we don't use a pretrained backbone for non-rectangular patches to avoid the pos embed mismatch
-        backbone_fn(False, input_shape=_cfg["input_shape"], patch_size=patch_size),  # type: ignore[call-arg]
+        backbone_fn(False, input_shape=_cfg["input_shape"], patch_size=patch_size),
         {layer: "features"},
     )
 

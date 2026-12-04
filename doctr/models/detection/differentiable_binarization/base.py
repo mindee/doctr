@@ -6,6 +6,8 @@
 # Credits: post-processing adapted from https://github.com/xuannianz/DifferentiableBinarization
 
 
+from collections.abc import Sequence
+
 import cv2
 import numpy as np
 import pyclipper
@@ -43,7 +45,7 @@ class DBPostProcessor(DetectionPostProcessor):
     def polygon_to_box(
         self,
         points: np.ndarray,
-    ) -> np.ndarray:
+    ) -> Sequence[int] | np.ndarray | None:
         """Expand a polygon (points) by a factor unclip_ratio, and returns a polygon
 
         Args:
@@ -78,9 +80,9 @@ class DBPostProcessor(DetectionPostProcessor):
             _points = [_points[idx]]
         expanded_points: np.ndarray = np.asarray(_points)  # expand polygon
         if len(expanded_points) < 1:
-            return None  # type: ignore[return-value]
+            return None
         return (
-            cv2.boundingRect(expanded_points)  # type: ignore[return-value]
+            cv2.boundingRect(expanded_points)
             if self.assume_straight_pages
             else order_points(cv2.boxPoints(cv2.minAreaRect(expanded_points)))
         )
@@ -129,7 +131,7 @@ class DBPostProcessor(DetectionPostProcessor):
             if self.assume_straight_pages:
                 if _box is None or _box[2] < min_size_box or _box[3] < min_size_box:
                     continue
-            elif _box is None or np.linalg.norm(_box[2, :] - _box[0, :], axis=-1) < min_size_box:
+            elif _box is None or np.linalg.norm(np.subtract(_box[2], _box[0]), axis=-1) < min_size_box:
                 continue
 
             if self.assume_straight_pages:
@@ -270,7 +272,7 @@ class _DBNet:
     def build_target(
         self,
         target: list[dict[str, np.ndarray]],
-        output_shape: tuple[int, int, int],
+        output_shape: tuple[int, ...],
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         if any(t.dtype != np.float32 for tgt in target for t in tgt.values()):
             raise AssertionError("the expected dtype of target 'boxes' entry is 'np.float32'.")
@@ -310,7 +312,9 @@ class _DBNet:
                     seg_mask[idx, class_idx] = False
 
                 # Absolute bounding boxes
-                abs_boxes = _tgt.copy()
+                # Declared as plain arrays: rows of `abs_boxes` / `polys` are iterated below
+                abs_boxes: np.ndarray = _tgt.copy()
+                polys: np.ndarray
                 if abs_boxes.ndim == 3:
                     abs_boxes[:, :, 0] *= w
                     abs_boxes[:, :, 1] *= h

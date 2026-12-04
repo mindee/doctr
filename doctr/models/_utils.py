@@ -7,7 +7,7 @@ import heapq
 from collections.abc import Callable, Iterable, Sequence
 from math import ceil, floor, isnan
 from statistics import median_low
-from typing import Any, Literal, TypeAlias, TypeVar
+from typing import Any, Literal, TypeAlias, TypeVar, overload
 
 import cv2
 import numpy as np
@@ -343,6 +343,14 @@ def mask_boxes(img: np.ndarray, boxes: np.ndarray, fill_value: int = 255) -> np.
     return img
 
 
+@overload
+def invert_data_structure(x: list[dict[str, Any]]) -> dict[str, list[Any]]: ...
+
+
+@overload
+def invert_data_structure(x: dict[str, list[Any]]) -> list[dict[str, Any]]: ...
+
+
 def invert_data_structure(
     x: list[dict[str, Any]] | dict[str, list[Any]],
 ) -> list[dict[str, Any]] | dict[str, list[Any]]:
@@ -383,7 +391,7 @@ def predict_by_chunks(
     inputs: Sequence[np.ndarray] | Iterable[np.ndarray],
     chunk_size: int,
     batch_size: int = 1,
-    merge: Callable[[list[_Output]], _Output] = merge_items,  # type: ignore[assignment]
+    merge: Callable[[list[Any]], Any] = merge_items,
 ) -> _Output:
     """Run a predictor on inputs of any length: a lazy page source (cf. `DocumentFile.from_pdf(..., lazy=True)`), a
     list, a tuple or any iterable of images
@@ -407,7 +415,8 @@ def predict_by_chunks(
         the output of `predict` on the whole input
     """
     if isinstance(inputs, np.ndarray):
-        return predict(inputs)  # type: ignore[arg-type]
+        # A batch already in memory, which the predictors take like a list of images
+        return predict(inputs)  # ty: ignore[invalid-argument-type]
     if isinstance(inputs, (list, tuple)) and len(inputs) <= chunk_size:
         return predict(list(inputs))
     size = ceil(chunk_size / batch_size) * batch_size

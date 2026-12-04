@@ -59,6 +59,17 @@ def test_pdf_source(mock_pdf):
         source["0"]
 
 
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_pdf_source_bytes_like(mock_pdf, buffer_type):
+    with open(mock_pdf, "rb") as f:
+        content = f.read()
+
+    expected = io.read_pdf(content)
+    for pages in (io.read_pdf(buffer_type(content)), io.DocumentFile.from_pdf(buffer_type(content))):
+        assert len(pages) == len(expected)
+        assert all(np.array_equal(page, other) for page, other in zip(pages, expected))
+
+
 def test_pdf_source_fails_eagerly(tmp_path):
     with pytest.raises(FileNotFoundError):
         io.PDFSource("my_imaginary_file.pdf")
@@ -230,6 +241,17 @@ def test_pdf_source_thread_safety(mock_pdf, monkeypatch):
     assert not unlocked_destroys
     # the rendered pages outlive their pdfium bitmap
     assert all(np.array_equal(page, ref) for page, ref in zip(source, expected))
+
+
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_image_source_bytes_like(tmp_path, buffer_type):
+    path = tmp_path / "img.png"
+    Image.fromarray(np.full((20, 30, 3), 100, dtype=np.uint8)).save(path)
+    content = path.read_bytes()
+
+    for files in (buffer_type(content), [buffer_type(content)]):
+        pages = io.DocumentFile.from_images(files)
+        assert len(pages) == 1 and pages[0].shape == (20, 30, 3)
 
 
 def test_image_source(image_folder):

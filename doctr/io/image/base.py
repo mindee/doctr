@@ -25,7 +25,7 @@ def _scale_to_uint8(img: np.ndarray) -> np.ndarray:
         the image in np.uint8: a float image up to 1 is read as 0 to 1, values up to 255 are kept,
         up to 65535 they are read as 16-bit ones, and above that the largest one becomes white
     """
-    values = np.nan_to_num(img.astype(np.float64), posinf=0, neginf=0)
+    values: np.ndarray = np.nan_to_num(img.astype(np.float64), posinf=0, neginf=0)
     peak = values.max()
     if img.dtype.kind == "f" and peak <= 1:
         values *= 255
@@ -109,8 +109,8 @@ def read_img_as_numpy(
         if not Path(file).is_file():
             raise FileNotFoundError(f"unable to access {file}")
         content = Path(file).read_bytes()
-    elif isinstance(file, bytes):
-        content = file
+    elif isinstance(file, (bytes, bytearray, memoryview)):
+        content = bytes(file)
     else:
         raise TypeError("unsupported object type for argument 'file'")
 

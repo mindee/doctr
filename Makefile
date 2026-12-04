@@ -2,7 +2,7 @@
 # this target runs checks on all files
 quality:
 	ruff check .
-	mypy doctr/
+	ty check --python "$$(command -v python)"
 
 # this target runs checks on all files and potentially modifies some of them
 style:

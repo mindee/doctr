@@ -7,7 +7,7 @@
 import bisect
 import statistics
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from scipy.cluster.hierarchy import fclusterdata
@@ -27,6 +27,7 @@ from doctr.io.elements import (
     Word,
 )
 from doctr.models.table_structure.grid import assemble_page_table
+from doctr.utils.common_types import Polygon4P
 from doctr.utils.geometry import (
     estimate_page_angle,
     resolve_enclosing_bbox,
@@ -371,8 +372,7 @@ class DocumentBuilder(NestedObject):
         # Resolve enclosing boxes of lines
         if boxes.ndim == 3:
             box_lines: np.ndarray = np.asarray([
-                resolve_enclosing_rbbox([tuple(boxes[idx, :, :]) for idx in line])  # type: ignore[misc]
-                for line in lines
+                resolve_enclosing_rbbox([tuple(boxes[idx, :, :]) for idx in line]) for line in lines
             ])
         else:
             _box_lines = [
@@ -605,13 +605,13 @@ class DocumentBuilder(NestedObject):
 
         def _word(idx: int) -> Word:
             geometry = (
-                tuple(tuple(pt) for pt in boxes[idx].tolist())
+                cast(Polygon4P, tuple(tuple(pt) for pt in boxes[idx].tolist()))
                 if boxes.ndim == 3
                 else ((boxes[idx, 0], boxes[idx, 1]), (boxes[idx, 2], boxes[idx, 3]))
             )
             return Word(
                 *word_preds[idx],
-                geometry,  # type: ignore[arg-type]
+                geometry,
                 float(objectness_scores[idx]),
                 crop_orientations[idx],
                 font_styles[idx] if font_styles is not None else None,
@@ -681,7 +681,7 @@ class DocumentBuilder(NestedObject):
         objectness_scores: list[np.ndarray],
         text_preds: list[list[tuple[str, float]]],
         page_shapes: list[tuple[int, int]],
-        crop_orientations: list[dict[str, Any]],
+        crop_orientations: list[list[dict[str, Any]]],
         orientations: list[dict[str, Any]] | None = None,
         languages: list[dict[str, Any]] | None = None,
         regions: list[dict[str, Any] | None] | None = None,
@@ -822,7 +822,7 @@ class KIEDocumentBuilder(DocumentBuilder):
             (headers, footers, ...) are taken from the layout regions.
     """
 
-    def __call__(  # type: ignore[override]
+    def __call__(  # ty: ignore[incompatible-method-override]
         self,
         pages: list[np.ndarray],
         boxes: list[dict[str, np.ndarray]],
@@ -925,7 +925,7 @@ class KIEDocumentBuilder(DocumentBuilder):
 
         return KIEDocument(_pages)
 
-    def _build_blocks(  # type: ignore[override]
+    def _build_blocks(  # ty: ignore[incompatible-method-override]
         self,
         boxes: np.ndarray,
         objectness_scores: np.ndarray,
@@ -960,7 +960,7 @@ class KIEDocumentBuilder(DocumentBuilder):
             Prediction(
                 value=word_preds[idx][0],
                 confidence=word_preds[idx][1],
-                geometry=tuple(tuple(pt) for pt in boxes[idx].tolist()),  # type: ignore[arg-type]
+                geometry=cast(Polygon4P, tuple(tuple(pt) for pt in boxes[idx].tolist())),
                 objectness_score=float(objectness_scores[idx]),
                 crop_orientation=crop_orientations[idx],
                 font_style=font_styles[idx] if font_styles is not None else None,

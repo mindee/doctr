@@ -6,6 +6,7 @@
 # Credits: decode logic ported from https://github.com/dreamy-xay/TableCenterNet
 
 import math
+from typing import cast
 
 import numpy as np
 from scipy.interpolate import griddata
@@ -321,7 +322,8 @@ class TableCenterNetPostProcessor:
                 if lc_logic[k] is None:
                     lc_logic[k] = _lookup_logic(lc_map, cell[k][0], cell[k][1])
             col_span, row_span = int(round(float(spans[i][0]))), int(round(float(spans[i][1])))
-            logic[i] = _get_logic_coords(np.stack(lc_logic), col_span, row_span)  # type: ignore[arg-type]
+            # Every corner has its logic coordinates once looked up
+            logic[i] = _get_logic_coords(np.stack(cast(list[np.ndarray], lc_logic)), col_span, row_span)
             cp[i] = cell.reshape(8)
 
         # Score decay for under-optimised cells, then re-sort
