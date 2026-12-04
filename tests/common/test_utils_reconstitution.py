@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import ImageFont
 from test_io_elements import _mock_kie_pages, _mock_pages
 
 from doctr.utils import reconstitution
@@ -534,7 +534,7 @@ def test_points_rejects_unusable_geometries():
     assert reconstitution._points([(0, 0), (1, 1)]) == [(0.0, 0.0), (1.0, 1.0)]
 
 
-def test_draw_word_falls_back_to_ascii(monkeypatch):
+def test_draw_word_falls_back_to_ascii():
     drawn = []
 
     class _AsciiOnlyDraw:
@@ -543,73 +543,9 @@ def test_draw_word_falls_back_to_ascii(monkeypatch):
                 raise UnicodeEncodeError("ascii", text, 0, 1, "not encodable")
             drawn.append(text)
 
-    monkeypatch.setattr(reconstitution.ImageDraw, "Draw", lambda image: _AsciiOnlyDraw())
     font = reconstitution._cached_font(None, 12)
-    reconstitution._draw_word(Image.new("RGB", (64, 16)), (0, 0), "Ünïcôde", font, (0, 0, 0))
+    reconstitution._draw_word(_AsciiOnlyDraw(), (0, 0), "Ünïcôde", font, (0, 0, 0))
     assert drawn == ["Unicode"]
-
-
-def _right_to_left_page(h_px: int = 200, w_px: int = 600) -> dict:
-    """A page holding one line of Arabic and one of Hebrew, each word in its own box from right to left."""
-    lines = []
-    for y, tokens in ((60, ("مرحبا", "بالعالم")), (130, ("שלום", "עולם"))):
-        words, x = [], 560.0
-        for token in tokens:
-            box_w = 16 * len(token)
-            x -= box_w
-            words.append({
-                "value": token,
-                "confidence": 1.0,
-                "geometry": ((x / w_px, y / h_px), ((x + box_w) / w_px, (y + 30) / h_px)),
-            })
-            x -= 14
-        lines.append({"geometry": ((0, 0), (1, 1)), "words": words})
-    return {"dimensions": (h_px, w_px), "blocks": [{"geometry": ((0, 0), (1, 1)), "lines": lines}]}
-
-
-@pytest.mark.skipif(reconstitution.khatt is None, reason="needs the rtl extra (khatt)")
-def test_synthesize_page_shapes_right_to_left_words(monkeypatch):
-    shaped = []
-    draw_text = reconstitution.khatt.draw_text
-
-    def spy(image, xy, text, **kwargs):
-        shaped.append(text)
-        return draw_text(image, xy, text, **kwargs)
-
-    monkeypatch.setattr(reconstitution.khatt, "draw_text", spy)
-    page = _right_to_left_page()
-    render = reconstitution.synthesize_page(page)
-    _assert_valid_render(render, page["dimensions"])
-    assert sorted(shaped) == sorted(["مرحبا", "بالعالم", "שלום", "עולם"])
-
-    # Left-to-right words are still drawn by Pillow
-    shaped.clear()
-    reconstitution.synthesize_page(_mock_pages()[0].export())
-    assert shaped == []
-
-
-@pytest.mark.skipif(reconstitution.khatt is None, reason="needs the rtl extra (khatt)")
-def test_right_to_left_words_are_measured_as_drawn():
-    font = reconstitution._cached_font(None, 32)
-    image = Image.new("RGB", (300, 80), (255, 255, 255))
-    reconstitution._draw_word(image, (10, 10), "بالعالم", font, (0, 0, 0), anchor="la")
-    left, top, right, bottom = Image.eval(image.convert("L"), lambda value: 255 - value).getbbox()
-    # The ink starts at the anchor and is as wide and as tall as measured
-    assert left == 10
-    assert right - left == reconstitution._text_width(font, "بالعالم")
-    assert bottom - top == reconstitution._text_height(font, "بالعالم")
-
-
-def test_only_right_to_left_text_in_a_font_file_is_shaped(monkeypatch):
-    monkeypatch.setattr(reconstitution, "khatt", object())
-    font = reconstitution._cached_font(None, 12)
-    assert reconstitution._shaping_font(font, "Hello") is None
-    assert reconstitution._shaping_font(font, "مرحبا") == (font.path, 12)
-    assert reconstitution._shaping_font(font, "Hello שלום") == (font.path, 12)
-    # Pillow's built-in font is not read from a file khatt could open
-    assert reconstitution._shaping_font(reconstitution.ImageFont.load_default(size=12), "مرحبا") is None
-    monkeypatch.setattr(reconstitution, "khatt", None)
-    assert reconstitution._shaping_font(font, "مرحبا") is None
 
 
 def test_tilt_needs_words_that_agree():
@@ -783,3 +719,74 @@ def test_synthesize_page_rejects_bad_arguments():
         reconstitution.synthesize_page(page, min_font_size=30, max_font_size=4)
     with pytest.raises(ValueError, match="min_font_size"):
         reconstitution.synthesize_kie_page(page, min_font_size=30, max_font_size=4)
+
+
+def _right_to_left_page(h_px: int = 200, w_px: int = 600) -> dict:
+    """A page holding one line of Arabic and one of Hebrew, each word in its own box from right to left."""
+    lines = []
+    for y, tokens in ((60, ("مرحبا", "بالعالم")), (130, ("שלום", "עולם"))):
+        words, x = [], 560.0
+        for token in tokens:
+            box_w = 16 * len(token)
+            x -= box_w
+            words.append({
+                "value": token,
+                "confidence": 1.0,
+                "geometry": ((x / w_px, y / h_px), ((x + box_w) / w_px, (y + 30) / h_px)),
+            })
+            x -= 14
+        lines.append({"geometry": ((0, 0), (1, 1)), "words": words})
+    return {"dimensions": (h_px, w_px), "blocks": [{"geometry": ((0, 0), (1, 1)), "lines": lines}]}
+
+
+@pytest.fixture
+def basic_layout(monkeypatch):
+    """Pillow as installed without FriBiDi, which cannot load Raqm"""
+    monkeypatch.setattr(ImageFont.core, "HAVE_RAQM", False)
+    reconstitution._cached_font.cache_clear()
+    reconstitution._resolve.cache_clear()
+    yield
+    reconstitution._cached_font.cache_clear()
+    reconstitution._resolve.cache_clear()
+
+
+def test_words_are_laid_out_by_hand_without_raqm(basic_layout, caplog):
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont):
+        pytest.skip("no font file installed")
+    assert font.layout_engine == ImageFont.Layout.BASIC
+    reconstitution._warn_basic_layout_once.cache_clear()
+    resolved, text = reconstitution._resolve(font, "مرحبا")
+    assert text == reconstitution.visual_text("مرحبا") or text == reconstitution.visual_text("مرحبا", join=False)
+    assert reconstitution._resolve(font, "Hello") == (font, "Hello")
+    # the right-to-left words are measured as they are drawn
+    assert reconstitution._text_width(font, "مرحبا") == max(math.ceil(resolved.getbbox(text)[2]), 1)
+    assert "FriBiDi" in caplog.text
+    page = _right_to_left_page()
+    _assert_valid_render(reconstitution.synthesize_page(page), page["dimensions"])
+
+
+def test_right_to_left_words_are_shaped_by_raqm():
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont) or font.layout_engine != ImageFont.Layout.RAQM:
+        pytest.skip("Pillow cannot load Raqm here")
+    # Raqm shapes and orders the word itself
+    assert reconstitution._resolve(font, "مرحبا")[1] == "مرحبا"
+    page = _right_to_left_page()
+    _assert_valid_render(reconstitution.synthesize_page(page), page["dimensions"])
+
+
+def test_words_are_drawn_in_a_font_that_has_their_glyphs(monkeypatch, caplog):
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont):
+        pytest.skip("no font file installed")
+    reconstitution._resolve.cache_clear()
+    other = reconstitution.get_font_for_text(font.path, "Hello")
+    monkeypatch.setattr(reconstitution, "get_font_for_text", lambda path, text: other if text == "日本語" else None)
+    resolved, _ = reconstitution._resolve(font, "日本語")
+    assert resolved.path == other and resolved.size == font.size
+    # no installed font has the glyphs: the word stays in the font it was given
+    reconstitution._warn_missing_glyphs_once.cache_clear()
+    assert reconstitution._resolve(font, "中文") == (font, "中文")
+    assert "No installed font" in caplog.text
+    reconstitution._resolve.cache_clear()
