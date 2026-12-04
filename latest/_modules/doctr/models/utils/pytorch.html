@@ -527,7 +527,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">nullcontext</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">validators</span>
@@ -694,7 +694,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">export_model_to_onnx</span><span class="p">(</span>
     <span class="n">model</span><span class="p">:</span> <span class="n">nn</span><span class="o">.</span><span class="n">Module</span><span class="p">,</span>
     <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">dummy_input</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">],</span>
+    <span class="n">dummy_input</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
     <span class="n">input_names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">output_names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">dynamic_axes</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -743,18 +743,17 @@
         <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"external_data"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
         <span class="c1"># torch.export specializes the dimensions of size 1 (e.g. a reshape would keep a batch size of 1): trace with a</span>
         <span class="c1"># batch of 2 so that the batch dimension stays dynamic</span>
-        <span class="k">if</span> <span class="p">(</span><span class="n">dummy_input</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">is_tuple</span> <span class="k">else</span> <span class="n">dummy_input</span><span class="p">)</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>  <span class="c1"># type: ignore[union-attr]</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">dummy_input</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">is_tuple</span> <span class="k">else</span> <span class="n">dummy_input</span><span class="p">)</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
             <span class="n">dummy_input</span> <span class="o">=</span> <span class="p">(</span>
-                <span class="nb">tuple</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">t</span><span class="p">,</span> <span class="n">t</span><span class="p">])</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">dummy_input</span><span class="p">)</span>  <span class="c1"># type: ignore[assignment]</span>
-                <span class="k">if</span> <span class="n">is_tuple</span>
-                <span class="k">else</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">dummy_input</span><span class="p">,</span> <span class="n">dummy_input</span><span class="p">])</span>  <span class="c1"># type: ignore[list-item]</span>
+                <span class="nb">tuple</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">t</span><span class="p">,</span> <span class="n">t</span><span class="p">])</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">dummy_input</span><span class="p">)</span> <span class="k">if</span> <span class="n">is_tuple</span> <span class="k">else</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">dummy_input</span><span class="p">,</span> <span class="n">dummy_input</span><span class="p">])</span>
             <span class="p">)</span>
 
     <span class="c1"># The TorchScript-based exporter otherwise traces with autograd: the same file, with up to twice the memory</span>
     <span class="k">with</span> <span class="n">nullcontext</span><span class="p">()</span> <span class="k">if</span> <span class="n">dynamo</span> <span class="k">else</span> <span class="n">torch</span><span class="o">.</span><span class="n">no_grad</span><span class="p">():</span>
         <span class="n">torch</span><span class="o">.</span><span class="n">onnx</span><span class="o">.</span><span class="n">export</span><span class="p">(</span>
             <span class="n">model</span><span class="p">,</span>
-            <span class="n">dummy_input</span><span class="p">,</span>  <span class="c1"># type: ignore[arg-type]</span>
+            <span class="c1"># A tensor is taken as the only positional argument</span>
+            <span class="n">dummy_input</span><span class="p">,</span>  <span class="c1"># ty: ignore[invalid-argument-type]</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_name</span><span class="si">}</span><span class="s2">.onnx"</span><span class="p">,</span>
             <span class="n">input_names</span><span class="o">=</span><span class="n">input_names</span><span class="p">,</span>
             <span class="n">output_names</span><span class="o">=</span><span class="n">output_names</span><span class="p">,</span>
@@ -1004,7 +1003,7 @@
 
     <span class="n">handles</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">torch</span><span class="o">.</span><span class="n">utils</span><span class="o">.</span><span class="n">hooks</span><span class="o">.</span><span class="n">RemovableHandle</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">reco_model</span> <span class="o">=</span> <span class="n">_recognition_model</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
-    <span class="n">vocab</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">reco_model</span><span class="o">.</span><span class="n">vocab</span>  <span class="c1"># type: ignore[assignment]</span>
+    <span class="n">vocab</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">reco_model</span><span class="o">.</span><span class="n">vocab</span><span class="p">)</span>
     <span class="n">vocab_size</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">vocab</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">char</span> <span class="ow">in</span> <span class="n">allowed</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">vocab</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>

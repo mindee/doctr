@@ -622,10 +622,11 @@ with <code class="docutils literal notranslate"><span class="pre">export_model_t
 </section>
 <section id="code-quality">
 <h3>Code quality<a class="headerlink" href="#code-quality" title="Link to this heading">#</a></h3>
-<p>To run all quality checks together</p>
+<p>To run all quality checks together (linting with <a class="reference external" href="https://docs.astral.sh/ruff/">ruff</a> and type checking of <code class="docutils literal notranslate"><span class="pre">doctr</span></code> with <a class="reference external" href="https://docs.astral.sh/ty/">ty</a>)</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>make<span class="w"> </span>quality
 </pre></div>
 </div>
+<p>ty checks <code class="docutils literal notranslate"><span class="pre">doctr</span></code> against the packages of the active Python environment, so run it from the environment where docTR is installed. The pre-commit hook (<a class="reference external" href="https://github.com/astral-sh/ty-pre-commit">ty-pre-commit</a>) does not use your environment: it installs the dependencies of <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> with the <code class="docutils literal notranslate"><span class="pre">dev</span></code> extra into an isolated <a class="reference external" href="https://docs.astral.sh/uv/">uv</a> environment (downloaded on its first run, cached afterwards). Silence a diagnostic that cannot be fixed (e.g. an imprecise third-party annotation) with a rule-specific comment, e.g. <code class="docutils literal notranslate"><span class="pre">#</span> <span class="pre">ty:</span> <span class="pre">ignore[invalid-argument-type]</span></code>, and explain why above it. The configuration is in the <code class="docutils literal notranslate"><span class="pre">[tool.ty]</span></code> section of <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code>.</p>
 <section id="code-style-verification">
 <h4>Code style verification<a class="headerlink" href="#code-style-verification" title="Link to this heading">#</a></h4>
 <p>To run all style checks together</p>
