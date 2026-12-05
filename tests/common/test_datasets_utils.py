@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from PIL import Image
 
 from doctr.datasets import utils
 
@@ -156,6 +157,15 @@ def test_crop_bboxes_from_image(geoms, mock_image_path):
     # Data type and shape
     assert all(isinstance(crop, np.ndarray) for crop in cropped_imgs)
     assert all(crop.ndim == 3 for crop in cropped_imgs)
+
+
+def test_crop_bboxes_from_image_exif_orientation(tmp_path):
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate by 90 degrees to display
+    Image.new("RGB", (100, 40)).save(tmp_path / "rotated.jpg", exif=exif)
+
+    crops = utils.crop_bboxes_from_image(tmp_path / "rotated.jpg", geoms=np.array([[0, 0, 40, 100]]))
+    assert crops[0].shape == (100, 40, 3)
 
 
 def test_pre_transform_multiclass():
