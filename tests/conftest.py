@@ -160,6 +160,17 @@ def mock_text_box(mock_text_box_stream, tmpdir_factory):
 
 
 @pytest.fixture(scope="session")
+def resized_batch():
+    # A batch of 2 images of a given (height, width): an image and its mirror, resized (square, portrait, landscape)
+    def _resized_batch(image_path: str, shape: tuple[int, int]) -> np.ndarray:
+        image = read_img_as_numpy(image_path)
+        images = (image, np.ascontiguousarray(image[:, ::-1]))
+        return np.stack([cv2.resize(img, shape[::-1], interpolation=cv2.INTER_AREA) for img in images])
+
+    return _resized_batch
+
+
+@pytest.fixture(scope="session")
 def mock_image_stream():
     url = "https://miro.medium.com/max/3349/1*mk1-6aYaf_Bes1E3Imhc0A.jpeg"
     return requests.get(url).content

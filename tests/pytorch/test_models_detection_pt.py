@@ -92,24 +92,33 @@ def test_detection_models(arch_name, input_shape, output_size, out_prob, train_m
         "fast_tiny",
     ],
 )
-def test_detection_zoo(arch_name):
+@pytest.mark.parametrize("input_shape", [(1024, 1024), (1024, 724), (724, 1024)])  # square, portrait, landscape
+def test_detection_zoo(arch_name, input_shape, mock_payslip, resized_batch):
     # Model
-    predictor = detection.zoo.detection_predictor(arch_name, pretrained=False)
+    predictor = detection.zoo.detection_predictor(arch_name, pretrained=True)
     predictor.model.eval()
     # object check
     assert isinstance(predictor, DetectionPredictor)
-    input_tensor = np.random.rand(2, 1024, 1024, 3).astype(np.float32)
+    input_tensor = resized_batch(mock_payslip, input_shape)
     if torch.cuda.is_available():
         predictor.model.cuda()
 
     with torch.no_grad():
         out, seg_maps = predictor(input_tensor, return_maps=True)
+        list_out, list_seg_maps = predictor(list(input_tensor), return_maps=True)
     assert all(isinstance(boxes, dict) for boxes in out)
     assert all(isinstance(boxes[CLASS_NAME], np.ndarray) and boxes[CLASS_NAME].shape[1] == 5 for boxes in out)
     assert all(isinstance(seg_map, np.ndarray) for seg_map in seg_maps)
     assert all(seg_map.shape[:2] == (1024, 1024) for seg_map in seg_maps)
     # check that all values in the seg_maps are between 0 and 1
     assert all((seg_map >= 0).all() and (seg_map <= 1).all() for seg_map in seg_maps)
+    # The pages of an array give the same predictions as the same pages passed as a list, whatever their aspect ratio:
+    # both are padded alike, and the predictor removes this padding from the boxes (tolerance for non-deterministic
+    # GPU kernels)
+    assert all(len(boxes[CLASS_NAME]) > 0 for boxes in out)
+    for boxes, list_boxes, seg_map, list_seg_map in zip(out, list_out, seg_maps, list_seg_maps):
+        np.testing.assert_allclose(boxes[CLASS_NAME], list_boxes[CLASS_NAME], atol=1e-5)
+        np.testing.assert_allclose(seg_map, list_seg_map, atol=1e-5)
 
 
 def test_fast_reparameterization():

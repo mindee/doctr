@@ -92,21 +92,21 @@ def test_classification_models(arch_name, input_shape):
         "mobilenet_v3_small_page_orientation",
     ],
 )
-def test_classification_zoo(arch_name):
+@pytest.mark.parametrize("aspect_ratio", [(1, 1), (1, 0.5), (0.5, 1)])  # square, portrait, landscape (height, width)
+def test_classification_zoo(arch_name, aspect_ratio, mock_text_box, mock_payslip, resized_batch):
+    batch_size = 2
     if "crop" in arch_name:
-        batch_size = 16
-        input_tensor = np.random.randint(0, 255, (batch_size, 256, 256, 3), dtype=np.uint8)
+        input_tensor = resized_batch(mock_text_box, (int(256 * aspect_ratio[0]), int(256 * aspect_ratio[1])))
         # Model
-        predictor = classification.zoo.crop_orientation_predictor(arch_name, pretrained=False)
+        predictor = classification.zoo.crop_orientation_predictor(arch_name, pretrained=True)
         predictor.model.eval()
 
         with pytest.raises(ValueError):
             predictor = classification.zoo.crop_orientation_predictor(arch="wrong_model", pretrained=False)
     else:
-        batch_size = 2
-        input_tensor = np.random.randint(0, 255, (batch_size, 512, 512, 3), dtype=np.uint8)
+        input_tensor = resized_batch(mock_payslip, (int(512 * aspect_ratio[0]), int(512 * aspect_ratio[1])))
         # Model
-        predictor = classification.zoo.page_orientation_predictor(arch_name, pretrained=False)
+        predictor = classification.zoo.page_orientation_predictor(arch_name, pretrained=True)
         predictor.model.eval()
 
         with pytest.raises(ValueError):
@@ -118,6 +118,8 @@ def test_classification_zoo(arch_name):
 
     with torch.no_grad():
         out = predictor(input_tensor)
+        # The images of an array are classified like the same images passed as a list, whatever their aspect ratio
+        assert predictor(list(input_tensor)) == out
     class_idxs, classes, confs = out[0], out[1], out[2]
     assert isinstance(class_idxs, list) and len(class_idxs) == batch_size
     assert isinstance(classes, list) and len(classes) == batch_size
@@ -195,7 +197,7 @@ def test_page_orientation_model(mock_payslip):
         _ = classification.page_orientation_predictor(classification.textnet_tiny(pretrained=True))
 
 
-def test_font_style_model(mock_text_box):
+def test_font_style_model(mock_text_box, resized_batch):
     num_outputs = sum(len(classes) for classes in FONT_STYLE_ATTRIBUTES.values())
     model = classification.mobilenet_v3_small_font_style(pretrained=False).eval()
     assert model.cfg["classes"] == FONT_STYLE_ATTRIBUTES
@@ -217,6 +219,10 @@ def test_font_style_model(mock_text_box):
     # Chunked processing of an iterator gives the same predictions as a single pass
     chunked = classification.font_style_predictor(classifier.model, batch_size=2, chunk_size=2)
     assert chunked(iter([text_box, text_box[:, ::-1], text_box[: text_box.shape[0] // 2]])) == out
+    # The crops of an array are classified like the same crops passed as a list, whatever their aspect ratio
+    for shape in ((64, 64), (128, 32), (32, 256)):  # square, portrait, landscape
+        crops = resized_batch(mock_text_box, shape)
+        assert classifier(crops) == classifier(list(crops))
 
     with pytest.raises(ValueError):
         classifier([text_box[..., 0]])

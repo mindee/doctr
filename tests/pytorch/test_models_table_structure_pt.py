@@ -86,7 +86,8 @@ def test_table_models(arch_name, input_shape, train_mode, assume_straight_pages)
         "tablecenternet",
     ],
 )
-def test_table_structure_zoo(arch_name, assume_straight_pages):
+@pytest.mark.parametrize("input_shape", [(512, 512), (768, 384), (300, 900)])  # square, portrait, landscape
+def test_table_structure_zoo(arch_name, assume_straight_pages, input_shape, mock_table_image, resized_batch):
     predictor = table_structure.zoo.table_predictor(
         arch_name,
         pretrained=True,
@@ -95,12 +96,13 @@ def test_table_structure_zoo(arch_name, assume_straight_pages):
     predictor.model = predictor.model.eval()
     # object check
     assert isinstance(predictor, TablePredictor)
-    input_tensor = np.random.rand(2, 1024, 1024, 3).astype(np.float32)
+    input_tensor = resized_batch(mock_table_image, input_shape)
     if torch.cuda.is_available():
         predictor.model.cuda()
 
     with torch.no_grad():
         out = predictor(input_tensor)
+        list_out = predictor(list(input_tensor))
     assert isinstance(out, list) and len(out) == 2
     assert all(isinstance(page, dict) for page in out)
     assert all({"cells", "num_rows", "num_cols"} <= set(page) for page in out)
@@ -109,6 +111,16 @@ def test_table_structure_zoo(arch_name, assume_straight_pages):
         assert all(np.asarray(cell["geometry"]).shape == expected_shape for cell in page["cells"])
         assert all({"score", "row_start", "row_end", "col_start", "col_end"} <= set(cell) for cell in page["cells"])
         assert all(0 <= cell["score"] <= 1 for cell in page["cells"])
+
+    # The tables of an array give the same predictions as the same tables passed as a list, whatever their aspect
+    # ratio: both are padded alike, and the predictor removes this padding from the cells (tolerance for
+    # non-deterministic GPU kernels)
+    assert all(len(page["cells"]) > 0 for page in out)
+    for page, list_page in zip(out, list_out):
+        assert (page["num_rows"], page["num_cols"]) == (list_page["num_rows"], list_page["num_cols"])
+        assert len(page["cells"]) == len(list_page["cells"])
+        for cell, list_cell in zip(page["cells"], list_page["cells"]):
+            np.testing.assert_allclose(cell["geometry"], list_cell["geometry"], atol=1e-5)
 
 
 def test_table_predictor_regions(monkeypatch):

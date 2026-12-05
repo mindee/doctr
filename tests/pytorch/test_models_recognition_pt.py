@@ -261,8 +261,10 @@ def test_recognition_models_confidence_aggregation(arch_name, mock_vocab):
 @pytest.mark.parametrize(
     "input_shape",
     [
-        (128, 128, 3),
-        (32, 1024, 3),  # test case split wide crops
+        (64, 64),  # square
+        (128, 32),  # portrait
+        (32, 256),  # landscape
+        (32, 1024),  # test case split wide crops
     ],
 )
 @pytest.mark.parametrize(
@@ -279,22 +281,25 @@ def test_recognition_models_confidence_aggregation(arch_name, mock_vocab):
         "viptr_tiny",
     ],
 )
-def test_recognition_zoo(arch_name, input_shape):
+def test_recognition_zoo(arch_name, input_shape, mock_text_box, resized_batch):
     batch_size = 2
     # Model
-    predictor = recognition.zoo.recognition_predictor(arch_name, pretrained=False)
+    predictor = recognition.zoo.recognition_predictor(arch_name, pretrained=True)
     predictor.model.eval()
     # object check
     assert isinstance(predictor, RecognitionPredictor)
 
-    input_tensor = np.random.rand(batch_size, *input_shape).astype(np.float32)
+    input_tensor = resized_batch(mock_text_box, input_shape)
     if torch.cuda.is_available():
         predictor.model.cuda()
 
     with torch.no_grad():
         out = predictor(input_tensor)
+        list_out = predictor(list(input_tensor))
     assert isinstance(out, list) and len(out) == batch_size
     assert all(isinstance(word, str) and isinstance(conf, float) for word, conf in out)
+    # The crops of an array are read like the same crops passed as a list, whatever their aspect ratio
+    assert out == list_out
 
 
 @pytest.mark.parametrize("arch_name, head", [["master", "linear"], ["parseq", "head"]])

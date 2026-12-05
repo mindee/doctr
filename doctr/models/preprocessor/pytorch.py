@@ -9,7 +9,6 @@ from typing import Any, cast, overload
 import numpy as np
 import torch
 from torch import nn
-from torchvision.transforms import functional as F
 from torchvision.transforms import transforms as T
 
 from doctr.transforms import Resize
@@ -141,23 +140,22 @@ class PreProcessor(nn.Module):
                 raise TypeError("unsupported data type for numpy.ndarray")
             tensor = torch.from_numpy(_torch_compatible(x)).permute(0, 3, 1, 2)
 
-            # Resizing
-            if tensor.shape[-2] != self.resize.size[0] or tensor.shape[-1] != self.resize.size[1]:
-                tensor = F.resize(
-                    tensor, self.resize.size, interpolation=self.resize.interpolation, antialias=self.resize.antialias
-                )
+            # Resizing: the pages of an array share their shape, so they are resized (and padded) together, like
+            # each page of a list. Contiguous like the stacked pages of a list (the permuted array is channels last),
+            # so that the model computes exactly the same predictions
+            sample = self.resize(Sample(image=tensor))
+            tensor = sample.image.contiguous()
             # Data type
             if tensor.dtype == torch.uint8:
                 tensor = tensor.to(dtype=torch.float32).div(255)
             else:
                 tensor = tensor.to(dtype=torch.float32)
-            img_batches = [tensor]
+            # Batching, as for a list
+            img_batches = list(tensor.split(self.batch_size))
 
             if self.resize.return_padding_mask:
-                # Plain (stretching) resize adds no padding: every pixel is valid image content
-                h, w = self.resize.size
-                mask = torch.ones((x.shape[0], h, w), dtype=torch.bool)
-                mask_batches = [mask]
+                # The same padding mask for every page
+                mask_batches = list(sample.mask.unsqueeze(0).repeat(x.shape[0], 1, 1).split(self.batch_size))
 
         elif isinstance(x, list) and all(isinstance(sample, np.ndarray) for sample in x):
             # Sample transform (to tensor, resize)
