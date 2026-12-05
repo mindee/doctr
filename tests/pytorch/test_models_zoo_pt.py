@@ -1,7 +1,10 @@
+import json
 import logging
 import pickle
 import threading
 import time
+from collections import Counter
+from typing import Any
 
 import cv2
 import numpy as np
@@ -11,7 +14,7 @@ from torch import nn
 from doctr import models
 from doctr.file_utils import CLASS_NAME
 from doctr.io import ConcatSource, Document, DocumentFile, FigureEncoder, PageDecodeError, crop_layout_region
-from doctr.io.elements import KIEDocument, KIEPage, LayoutElement, Table
+from doctr.io.elements import KIEDocument, KIEPage, LayoutElement, Page, Table
 from doctr.models import detection, layout, recognition
 from doctr.models.classification import mobilenet_v3_small_crop_orientation, mobilenet_v3_small_page_orientation
 from doctr.models.classification.zoo import crop_orientation_predictor, page_orientation_predictor
@@ -1464,3 +1467,99 @@ def test_standalone_predictor_chunk_size_defaults():
         [0, 0, 0],
         [1.0, 1.0, 1.0],
     ]
+
+
+def _skew_page(page: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]:
+    """Rotate a page by `angle` degrees (counter-clockwise) on a white background, keeping the whole page
+
+    Returns:
+        the rotated page, and the affine matrix mapping the pixels of the page to the rotated one
+    """
+    h, w = page.shape[:2]
+    mat = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    cos, sin = abs(mat[0, 0]), abs(mat[0, 1])
+    new_w, new_h = int(h * sin + w * cos), int(h * cos + w * sin)
+    mat[:, 2] += ((new_w - w) / 2, (new_h - h) / 2)
+    return cv2.warpAffine(page, mat, (new_w, new_h), borderValue=(255, 255, 255)), mat
+
+
+def _page_geometries(page: Page | KIEPage) -> dict[str, list[Any]]:
+    """The geometries of every element type of a page"""
+    if isinstance(page, KIEPage):
+        return {
+            "predictions": [pred.geometry for preds in page.predictions.values() for pred in preds],
+            "layout": [region.geometry for region in page.layout],
+        }
+    lines = [line for block in page.blocks for line in block.lines]
+    return {
+        "words": [word.geometry for line in lines for word in line.words],
+        "lines": [line.geometry for line in lines],
+        "blocks": [block.geometry for block in page.blocks],
+        "tables": [table.geometry for table in page.tables],
+        "cells": [cell.geometry for table in page.tables for cell in table.cells],
+        "formulas": [formula.geometry for formula in page.formulas],
+        "layout": [region.geometry for region in page.layout],
+    }
+
+
+def _word_centers(page: Page) -> dict[str, np.ndarray]:
+    """The relative centre of each word that occurs once on the page"""
+    words = [
+        (word.value, np.asarray(word.geometry).mean(axis=0))
+        for block in page.blocks
+        for line in block.lines
+        for word in line.words
+    ]
+    counts = Counter(value for value, _ in words)
+    return {value: center for value, center in words if counts[value] == 1}
+
+
+@pytest.mark.parametrize("export_as_straight_boxes", [True, False])
+@pytest.mark.parametrize("preserve_original_coords", [True, False])
+@pytest.mark.parametrize("straighten_pages", [True, False])
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
+def test_predictors_geometries_e2e(
+    mock_document_page, assume_straight_pages, straighten_pages, preserve_original_coords, export_as_straight_boxes
+):
+    # The pretrained pipeline on a real page and the same page skewed by 5 degrees: every element type has the same
+    # geometry format, and the coordinates are relative to the input image unless the pages are straightened
+    # without preserving the original coordinates
+    kwargs = dict(
+        pretrained=True,
+        assume_straight_pages=assume_straight_pages,
+        straighten_pages=straighten_pages,
+        preserve_original_coords=preserve_original_coords,
+        export_as_straight_boxes=export_as_straight_boxes,
+        detect_layout=True,
+    )
+    page = DocumentFile.from_images([mock_document_page])[0]
+    skewed, mat = _skew_page(page, 5)
+    num_points = 2 if assume_straight_pages or export_as_straight_boxes else 4
+    input_frame = preserve_original_coords or not straighten_pages
+
+    ocr_doc = models.ocr_predictor(**kwargs, detect_tables=True, detect_formulas=True)([page, skewed])
+    kie_doc = models.kie_predictor(**kwargs)([page, skewed])
+    for doc in (ocr_doc, kie_doc):
+        # Every element type is found on the straight page
+        assert all(len(geometries) > 0 for geometries in _page_geometries(doc.pages[0]).values())
+        for out, img in zip(doc.pages, (page, skewed)):
+            for name, geometries in _page_geometries(out).items():
+                for geometry in geometries:
+                    assert isinstance(geometry, tuple) and len(geometry) == num_points, name
+                    assert all(type(c) is float and 0 <= c <= 1 for point in geometry for c in point), name
+            # The coordinates are relative to the page held by the prediction
+            assert out.dimensions == out.page.shape[:2]
+            if input_frame:
+                assert out.dimensions == img.shape[:2]
+        json.dumps(doc.export())
+
+    if input_frame:
+        # The words of the skewed page are located where the skew moved the words of the straight page
+        ref, out = _word_centers(ocr_doc.pages[0]), _word_centers(ocr_doc.pages[1])
+        common = [value for value in ref if value in out]
+        assert len(common) > 50
+        (h, w), (skewed_h, skewed_w) = page.shape[:2], skewed.shape[:2]
+        pts = np.array([ref[value] for value in common]) * (w, h)
+        expected = np.column_stack([pts, np.ones(len(pts))]) @ mat.T / (skewed_w, skewed_h)
+        errors = np.linalg.norm(expected - np.array([out[value] for value in common]), axis=1)
+        assert np.median(errors) < 0.01
