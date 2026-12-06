@@ -80,7 +80,12 @@ def download_from_url(
         You can change cache directory location by using `DOCTR_CACHE_DIR` environment variable.
     """
     if not isinstance(file_name, str):
-        file_name = url.rpartition("/")[-1].split("&")[0]
+        # A query string such as "?download=true" is not part of the name of a file. Without a file extension before
+        # it, the query itself holds the name, as in "models?id=v0.4.1/resnet18-244bf390.pt&src=0"
+        path = url.partition("?")[0]
+        if not path.endswith((".pt", ".onnx", ".zip")):
+            path = url
+        file_name = path.rpartition("/")[-1].split("&")[0]
 
     cache_dir = (
         str(os.environ.get("DOCTR_CACHE_DIR", os.path.join(os.path.expanduser("~"), ".cache", "doctr")))
