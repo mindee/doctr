@@ -114,3 +114,9 @@ def test_urlretrieve_concurrent_downloads(tmp_path):
     # Both downloads complete, the last one to finish wins and no temporary file is left behind
     assert file_path.read_bytes() == b"x" * 4096
     assert list(tmp_path.iterdir()) == [file_path]
+
+
+@patch("doctr.utils.data._urlretrieve")
+def test_download_from_url_with_query_string(urlretrieve_mock, tmp_path):
+    file_path = download_from_url("https://host/model.pt?download=true&path=a/b", cache_dir=str(tmp_path))
+    assert file_path == tmp_path / "model.pt"
