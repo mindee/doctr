@@ -13,6 +13,7 @@ from typing import Any, NoReturn, overload
 
 from doctr.io.image import get_img_shape
 from doctr.utils import Sample, download_from_url
+from doctr.utils.data import file_name_from_url
 
 __all__ = ["_AbstractDataset", "_VisionDataset"]
 
@@ -182,7 +183,7 @@ class _VisionDataset(_AbstractDataset):
 
         cache_subdir = "datasets" if cache_subdir is None else cache_subdir
 
-        file_name = file_name if isinstance(file_name, str) else os.path.basename(url)
+        file_name = file_name if isinstance(file_name, str) else file_name_from_url(url)
         # Download the file if not present
         archive_path: str | Path = os.path.join(cache_dir, cache_subdir, file_name)
 

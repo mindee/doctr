@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from doctr.utils.data import _urlretrieve, download_from_url
+from doctr.utils.data import _urlretrieve, download_from_url, file_name_from_url
 
 
 @patch("doctr.utils.data._urlretrieve")
@@ -114,3 +114,41 @@ def test_urlretrieve_concurrent_downloads(tmp_path):
     # Both downloads complete, the last one to finish wins and no temporary file is left behind
     assert file_path.read_bytes() == b"x" * 4096
     assert list(tmp_path.iterdir()) == [file_path]
+
+
+@pytest.mark.parametrize(
+    "url, file_name",
+    [
+        ("https://host/model.pt?download=true&path=a/b", "model.pt"),
+        ("https://host/models?id=v0.4.1/resnet18-244bf390.pt&src=0", "resnet18-244bf390.pt"),
+        ("https://host/models?id=v0.5.0/cord-grid.png&src=0", "cord-grid.png"),
+        ("https://host/data.tar.gz?download=1", "data.tar.gz"),
+        ("https://host/weights.safetensors?x=1", "weights.safetensors"),
+        ("https://host/file.pt#frag", "file.pt"),
+    ],
+)
+@patch("doctr.utils.data._urlretrieve")
+@patch("doctr.utils.data._check_integrity", return_value=True)
+def test_download_from_url_file_name_with_query_string(check_mock, urlretrieve_mock, url, file_name, tmp_path):
+    assert download_from_url(url, cache_dir=str(tmp_path)) == tmp_path / file_name
+
+
+@pytest.mark.parametrize(
+    "url, file_name",
+    [
+        # the file name is in the query, as in every URL of doctr-static.mindee.com
+        ("https://doctr-static.mindee.com/models?id=v0.4.1/resnet18-244bf390.pt&src=0", "resnet18-244bf390.pt"),
+        (
+            "https://doctr-static.mindee.com/models?id=v0.4.0/artefact_detection-13fab8ce.zip&src=0",
+            "artefact_detection-13fab8ce.zip",
+        ),
+        ("https://host/models?id=v0.5.0/cord-grid.png&src=0", "cord-grid.png"),
+        # the file name is in the path: a query string or a fragment is not part of it
+        ("https://guillaumejaume.github.io/FUNSD/dataset.zip", "dataset.zip"),
+        ("https://host/model.pt?download=true&path=a/b", "model.pt"),
+        ("https://huggingface.co/user/repo/resolve/main/model.onnx?download=true", "model.onnx"),
+        ("https://host/IIIT5K-Word_V3.0.tar.gz?x=1#top", "IIIT5K-Word_V3.0.tar.gz"),
+    ],
+)
+def test_file_name_from_url(url, file_name):
+    assert file_name_from_url(url) == file_name
