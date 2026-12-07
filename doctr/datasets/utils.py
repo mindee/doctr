@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
+from PIL import Image
 
-from doctr.io.image import get_img_shape, read_img_as_numpy
+from doctr.io.image import get_img_shape
 from doctr.utils.geometry import convert_to_relative_coords, extract_crops, extract_rcrops
 
 from .vocabs import VOCABS
@@ -270,6 +271,9 @@ def convert_target_to_relative(
 def crop_bboxes_from_image(img_path: str | Path, geoms: np.ndarray) -> list[np.ndarray]:
     """Crop a set of bounding boxes from an image
 
+    The boxes of the built-in datasets are annotated on the pixels as stored in the file, so the EXIF orientation
+    of a photo is not applied here.
+
     Args:
         img_path: path to the image
         geoms: a array of polygons of shape (N, 4, 2) or of straight boxes of shape (N, 4)
@@ -277,8 +281,8 @@ def crop_bboxes_from_image(img_path: str | Path, geoms: np.ndarray) -> list[np.n
     Returns:
         a list of cropped images
     """
-    # Like the other readers, apply the EXIF orientation
-    img = read_img_as_numpy(img_path)
+    with Image.open(img_path) as pil_img:
+        img: np.ndarray = np.asarray(pil_img.convert("RGB"))
     # Polygon
     if geoms.ndim == 3 and geoms.shape[1:] == (4, 2):
         return extract_rcrops(img, geoms.astype(dtype=int))

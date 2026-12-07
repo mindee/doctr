@@ -159,13 +159,17 @@ def test_crop_bboxes_from_image(geoms, mock_image_path):
     assert all(crop.ndim == 3 for crop in cropped_imgs)
 
 
-def test_crop_bboxes_from_image_exif_orientation(tmp_path):
+def test_crop_bboxes_from_image_keeps_the_stored_frame(tmp_path):
+    # The boxes of the built-in datasets refer to the pixels as stored, like those of the rotated photos of IC13
+    img = np.zeros((40, 100, 3), dtype=np.uint8)
+    img[:, :20] = 255  # white band on the left of the stored image
     exif = Image.Exif()
-    exif[0x0112] = 6  # rotate by 90 degrees to display
-    Image.new("RGB", (100, 40)).save(tmp_path / "rotated.jpg", exif=exif)
+    exif[0x0112] = 6  # displayed rotated by 90 degrees
+    Image.fromarray(img).save(tmp_path / "rotated.png", exif=exif)
 
-    crops = utils.crop_bboxes_from_image(tmp_path / "rotated.jpg", geoms=np.array([[0, 0, 40, 100]]))
-    assert crops[0].shape == (100, 40, 3)
+    crops = utils.crop_bboxes_from_image(tmp_path / "rotated.png", geoms=np.array([[0, 0, 20, 40]]))
+    assert crops[0].shape == (40, 20, 3)
+    assert crops[0].min() == 255
 
 
 def test_pre_transform_multiclass():
