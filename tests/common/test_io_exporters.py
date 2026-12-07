@@ -796,8 +796,9 @@ def test_logic_to_html():
     assert _logic_to_html(np.array([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1]])) == (
         "<html><body><table>\n<tr><td></td><td></td></tr>\n<tr><td></td></tr>\n</table></body></html>"
     )
-    # No cell: an empty string, which TEDS scores 0
+    # No cell, or no cell inside the table: an empty string, which TEDS scores 0
     assert _logic_to_html(np.zeros((0, 4), dtype=np.int64)) == ""
+    assert _logic_to_html(np.array([[-1, -1, -1, -1]])) == ""
 
 
 # --- XML / JSON ------------------------------------------------------------------------------------------------------
