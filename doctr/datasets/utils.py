@@ -271,6 +271,9 @@ def convert_target_to_relative(
 def crop_bboxes_from_image(img_path: str | Path, geoms: np.ndarray) -> list[np.ndarray]:
     """Crop a set of bounding boxes from an image
 
+    The boxes of the built-in datasets are annotated on the pixels as stored in the file, so the EXIF orientation
+    of a photo is not applied here.
+
     Args:
         img_path: path to the image
         geoms: a array of polygons of shape (N, 4, 2) or of straight boxes of shape (N, 4)
