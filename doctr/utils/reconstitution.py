@@ -11,7 +11,8 @@ import numpy as np
 from anyascii import anyascii
 from PIL import Image, ImageDraw, ImageFont
 
-from .fonts import get_font
+from .fonts import get_font, get_font_for_text
+from .shaping import visual_text
 
 __all__ = ["synthesize_page", "synthesize_kie_page"]
 
@@ -40,6 +41,43 @@ def _cached_font(font_family: str | None, font_size: int) -> ImageFont.FreeTypeF
 
 
 @lru_cache(maxsize=1)
+def _warn_basic_layout_once() -> None:
+    logger.warning(
+        "Pillow cannot load Raqm here, as FriBiDi is not installed: right-to-left and complex scripts are laid out "
+        "by a simplified fallback. Install FriBiDi (e.g. `apt install libfribidi0` or `brew install fribidi`) "
+        "to have them shaped exactly."
+    )
+
+
+@lru_cache(maxsize=1)
+def _warn_missing_glyphs_once() -> None:
+    logger.warning("No installed font has the glyphs of some words, e.g. install the Noto fonts of their script")
+
+
+@lru_cache(maxsize=4096)
+def _resolve(
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str
+) -> tuple[ImageFont.FreeTypeFont | ImageFont.ImageFont, str]:
+    """The font that has the glyphs of a word, and the word as that font has to be given it.
+
+    The default fonts only hold a few scripts, so a word of another script is drawn in an installed font
+    that has it. Pillow only shapes text when it can load Raqm, otherwise the word is put into visual
+    order here, with joined Arabic letters if the font has their presentation forms.
+    """
+    if not isinstance(font, ImageFont.FreeTypeFont) or not isinstance(font.path, str) or text.isascii():
+        return font, text
+    basic = font.layout_engine == ImageFont.Layout.BASIC
+    for candidate in (visual_text(text), visual_text(text, join=False)) if basic else (text,):
+        path = get_font_for_text(font.path, candidate)
+        if path is not None:
+            if basic and candidate != text:
+                _warn_basic_layout_once()
+            return (font if path == font.path else _cached_font(path, round(font.size))), candidate
+    _warn_missing_glyphs_once()
+    return font, candidate
+
+
+@lru_cache(maxsize=1)
 def _warn_rotation_once() -> None:  # pragma: no cover
     # lru_cache is thread-safe "warn once" semantics without a mutable global
     logger.warning("Polygons with larger rotations may lead to slightly inaccurate rendering")
@@ -64,18 +102,21 @@ def _polygon_angle(polygon: list[tuple[float, float]], w: int, h: int) -> float:
 
 def _text_width(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str, stroke: int = 0) -> int:
     """Width from the drawing origin to the right edge of the ink, so the left bearing counts."""
+    font, text = _resolve(font, text)
     bbox = font.getbbox(text)
     return max(math.ceil(bbox[2]) + 2 * stroke, 1)
 
 
 def _text_height(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str) -> int:
     """Height from the top of the ink to the bottom, so the ascender counts."""
+    font, text = _resolve(font, text)
     bbox = font.getbbox(text)
     return max(int(bbox[3]) - int(bbox[1]), 1)
 
 
 def _text_vspan(font: ImageFont.FreeTypeFont | ImageFont.ImageFont, text: str) -> int:
     """Ascender-to-descender span: the vertical extent the "lm" anchor is centered on."""
+    font, text = _resolve(font, text)
     try:
         ascent, descent = font.getmetrics()  # ty: ignore[missing-union-attribute]
         return max(ascent + descent, 1)
@@ -160,6 +201,7 @@ def _draw_word(
     `stroke` outlines the glyphs in their own colour, which is how a heading is set in bold without
     a second font file
     """
+    font, text = _resolve(font, text)
     try:
         try:
             d.text(xy, text, font=font, fill=fill, anchor=anchor, stroke_width=stroke, stroke_fill=fill)

@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pytest
+from PIL import ImageFont
 from test_io_elements import _mock_kie_pages, _mock_pages
 
 from doctr.utils import reconstitution
@@ -718,3 +719,74 @@ def test_synthesize_page_rejects_bad_arguments():
         reconstitution.synthesize_page(page, min_font_size=30, max_font_size=4)
     with pytest.raises(ValueError, match="min_font_size"):
         reconstitution.synthesize_kie_page(page, min_font_size=30, max_font_size=4)
+
+
+def _right_to_left_page(h_px: int = 200, w_px: int = 600) -> dict:
+    """A page holding one line of Arabic and one of Hebrew, each word in its own box from right to left."""
+    lines = []
+    for y, tokens in ((60, ("مرحبا", "بالعالم")), (130, ("שלום", "עולם"))):
+        words, x = [], 560.0
+        for token in tokens:
+            box_w = 16 * len(token)
+            x -= box_w
+            words.append({
+                "value": token,
+                "confidence": 1.0,
+                "geometry": ((x / w_px, y / h_px), ((x + box_w) / w_px, (y + 30) / h_px)),
+            })
+            x -= 14
+        lines.append({"geometry": ((0, 0), (1, 1)), "words": words})
+    return {"dimensions": (h_px, w_px), "blocks": [{"geometry": ((0, 0), (1, 1)), "lines": lines}]}
+
+
+@pytest.fixture
+def basic_layout(monkeypatch):
+    """Pillow as installed without FriBiDi, which cannot load Raqm"""
+    monkeypatch.setattr(ImageFont.core, "HAVE_RAQM", False)
+    reconstitution._cached_font.cache_clear()
+    reconstitution._resolve.cache_clear()
+    yield
+    reconstitution._cached_font.cache_clear()
+    reconstitution._resolve.cache_clear()
+
+
+def test_words_are_laid_out_by_hand_without_raqm(basic_layout, caplog):
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont):
+        pytest.skip("no font file installed")
+    assert font.layout_engine == ImageFont.Layout.BASIC
+    reconstitution._warn_basic_layout_once.cache_clear()
+    resolved, text = reconstitution._resolve(font, "مرحبا")
+    assert text == reconstitution.visual_text("مرحبا") or text == reconstitution.visual_text("مرحبا", join=False)
+    assert reconstitution._resolve(font, "Hello") == (font, "Hello")
+    # the right-to-left words are measured as they are drawn
+    assert reconstitution._text_width(font, "مرحبا") == max(math.ceil(resolved.getbbox(text)[2]), 1)
+    assert "FriBiDi" in caplog.text
+    page = _right_to_left_page()
+    _assert_valid_render(reconstitution.synthesize_page(page), page["dimensions"])
+
+
+def test_right_to_left_words_are_shaped_by_raqm():
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont) or font.layout_engine != ImageFont.Layout.RAQM:
+        pytest.skip("Pillow cannot load Raqm here")
+    # Raqm shapes and orders the word itself
+    assert reconstitution._resolve(font, "مرحبا")[1] == "مرحبا"
+    page = _right_to_left_page()
+    _assert_valid_render(reconstitution.synthesize_page(page), page["dimensions"])
+
+
+def test_words_are_drawn_in_a_font_that_has_their_glyphs(monkeypatch, caplog):
+    font = reconstitution._cached_font(None, 32)
+    if not isinstance(font, ImageFont.FreeTypeFont):
+        pytest.skip("no font file installed")
+    reconstitution._resolve.cache_clear()
+    other = reconstitution.get_font_for_text(font.path, "Hello")
+    monkeypatch.setattr(reconstitution, "get_font_for_text", lambda path, text: other if text == "日本語" else None)
+    resolved, _ = reconstitution._resolve(font, "日本語")
+    assert resolved.path == other and resolved.size == font.size
+    # no installed font has the glyphs: the word stays in the font it was given
+    reconstitution._warn_missing_glyphs_once.cache_clear()
+    assert reconstitution._resolve(font, "中文") == (font, "中文")
+    assert "No installed font" in caplog.text
+    reconstitution._resolve.cache_clear()

@@ -179,7 +179,9 @@ fig.savefig("predictions.png", bbox_inches="tight")
 ## Rebuild the page from its predictions
 
 {meth}`~doctr.io.Page.synthesize` draws the recognized words at their position on a blank page. It is a quick
-way to eyeball what was read, and where:
+way to eyeball what was read, and where. Words are drawn in an installed font that has their glyphs (install, for
+example, the Noto fonts of a script). Right-to-left and complex scripts are shaped by Pillow when it can load Raqm
+(FriBiDi installed); otherwise a simplified layout is used:
 
 ```python
 import matplotlib.pyplot as plt
