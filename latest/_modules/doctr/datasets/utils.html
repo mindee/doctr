@@ -815,6 +815,9 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">crop_bboxes_from_image</span><span class="p">(</span><span class="n">img_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="n">geoms</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Crop a set of bounding boxes from an image</span>
 
+<span class="sd">    The boxes of the built-in datasets are annotated on the pixels as stored in the file, so the EXIF orientation</span>
+<span class="sd">    of a photo is not applied here.</span>
+
 <span class="sd">    Args:</span>
 <span class="sd">        img_path: path to the image</span>
 <span class="sd">        geoms: a array of polygons of shape (N, 4, 2) or of straight boxes of shape (N, 4)</span>

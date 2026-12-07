@@ -1563,6 +1563,8 @@ mapping stable across samples, which the detection models rely on.</p></li>
 <dt class="sig sig-object py" id="doctr.datasets.crop_bboxes_from_image">
 <span class="sig-name descname"><span class="pre">crop_bboxes_from_image</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">img_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">geoms</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/doctr/datasets/utils.html#crop_bboxes_from_image"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#doctr.datasets.crop_bboxes_from_image" title="Link to this definition">#</a></dt>
 <dd><p>Crop a set of bounding boxes from an image</p>
+<p>The boxes of the built-in datasets are annotated on the pixels as stored in the file, so the EXIF orientation
+of a photo is not applied here.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
