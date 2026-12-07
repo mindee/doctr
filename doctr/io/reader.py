@@ -269,7 +269,9 @@ class DocumentFile:
                 return None
 
         inputs: list[AbstractFile] = []
-        for file in [files] if isinstance(files, (str, Path, bytes)) else files:
+        for file in [files] if isinstance(files, (str, Path, bytes, bytearray, memoryview)) else files:
+            if isinstance(file, (bytearray, memoryview)):
+                file = bytes(file)
             if isinstance(file, (str, Path)) and Path(file).is_dir():
                 inputs.extend(_list_files(Path(file), (".pdf", *IMAGE_EXTENSIONS)))
             else:

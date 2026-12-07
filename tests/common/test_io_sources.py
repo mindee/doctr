@@ -569,10 +569,19 @@ def test_document_file_from_files(mock_pdf, image_folder, tmp_path, caplog, monk
     assert skipped == ["https://up.com", "https://up.com"]
 
 
+@pytest.mark.parametrize("buffer_type", [bytearray, memoryview])
+def test_from_files_bytes_like(mock_pdf, buffer_type):
+    data = buffer_type(Path(mock_pdf).read_bytes())
+    assert len(io.DocumentFile.from_files(data)) == 2
+    assert len(io.DocumentFile.from_files([data, data])) == 4
+
+
 def test_is_pdf(mock_pdf, tmp_path):
     pdf_bytes = Path(mock_pdf).read_bytes()
     assert sources._is_pdf(pdf_bytes)
     assert sources._is_pdf(b"\n \r\n" + pdf_bytes)
+    assert sources._is_pdf(b"\xef\xbb\xbf" + pdf_bytes)
+    assert len(io.DocumentFile.from_files(b"\xef\xbb\xbf" + pdf_bytes)) == 2
     assert not sources._is_pdf(b"\x89PNG\r\n")
     assert not sources._is_pdf(b"")
     # only the beginning of the content is looked at

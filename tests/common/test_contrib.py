@@ -24,6 +24,23 @@ def test_base_predictor():
         predictor.postprocess([np.zeros((10, 10, 3))], [[np.zeros((10, 10, 3))]])
 
 
+def test_artefact_detector_nms():
+    detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
+    # Raw predictions (x, y, w, h, class scores): 2 artefacts next to each other which do not overlap,
+    # and a duplicate of the first one
+    rows = np.array(
+        [
+            [320, 320, 40, 40, 0.0, 0.9, 0.0, 0.0],
+            [365, 320, 40, 40, 0.0, 0.8, 0.0, 0.0],
+            [321, 320, 40, 40, 0.0, 0.7, 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    results = detector.postprocess([[rows.T[None]]], [[np.zeros((1024, 1024, 3), dtype=np.uint8)]])
+    # Only the duplicate is filtered out
+    assert sorted(artefact["box"] for artefact in results[0]) == [[300, 300, 340, 340], [345, 300, 385, 340]]
+
+
 def test_artefact_detector(mock_artefact_image_stream):
     doc = DocumentFile.from_images([mock_artefact_image_stream])
     detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
@@ -40,3 +57,25 @@ def test_artefact_detector(mock_artefact_image_stream):
     assert len(results[0]) == 9
     # test visualization non-blocking for tests
     detector.show(block=False)
+
+
+def test_artefact_detector_batch_scale(mock_artefact_image_stream):
+    # The boxes of each page of a batch are scaled to the size of that page, not to the one of the first page
+    detector = artefacts.ArtefactDetector(batch_size=2, conf_threshold=0.5, iou_threshold=0.5)
+    # The same raw prediction for 2 pages: a box in the middle of the model input (x, y, w, h, class scores),
+    # and one below the confidence threshold
+    rows = np.array(
+        [[512, 512, 256, 256, 0.0, 0.9, 0.0, 0.0], [100, 100, 50, 50, 0.1, 0.0, 0.0, 0.0]], dtype=np.float32
+    )
+    pages = [np.zeros((1024, 2048, 3), dtype=np.uint8), np.zeros((512, 256, 3), dtype=np.uint8)]
+    results = detector.postprocess([[np.stack([rows.T, rows.T])]], [pages])
+    assert [[artefact["label"] for artefact in page_results] for page_results in results] == [["qr_code"], ["qr_code"]]
+    assert results[0][0]["box"] == [768, 384, 1280, 640]
+    assert results[1][0]["box"] == [96, 192, 160, 320]
+
+    # A page and the same page at half its size: the small one gives the same result as on its own
+    page = DocumentFile.from_images([mock_artefact_image_stream])[0]
+    small_page = np.ascontiguousarray(page[::2, ::2])
+    results = detector([page, small_page])
+    assert len(results[1]) > 0
+    assert results[1] == detector([small_page])[0]

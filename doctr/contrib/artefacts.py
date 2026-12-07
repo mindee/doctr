@@ -69,10 +69,11 @@ class ArtefactDetector(_BasePredictor):
         results = []
 
         for batch in zip(output, input_images):
-            for out, img in zip(batch[0], batch[1]):
-                org_height, org_width = img.shape[:2]
-                width_scale, height_scale = org_width / self.input_shape[2], org_height / self.input_shape[1]
-                for res in out:
+            for out in batch[0]:
+                # Each image of the batch has its own size to scale its boxes to
+                for res, img in zip(out, batch[1]):
+                    org_height, org_width = img.shape[:2]
+                    width_scale, height_scale = org_width / self.input_shape[2], org_height / self.input_shape[1]
                     sample_results: list[dict[str, Any]] = []
                     for row in np.transpose(np.squeeze(res)):
                         classes_scores = row[4:]
@@ -93,9 +94,11 @@ class ArtefactDetector(_BasePredictor):
                             })
 
                     # Filter out overlapping boxes
-                    boxes = [res["box"] for res in sample_results]
+                    # NMSBoxes expects (xmin, ymin, width, height) boxes
+                    boxes = np.array([res["box"] for res in sample_results], dtype=int).reshape(-1, 4)
+                    boxes[:, 2:] -= boxes[:, :2]
                     scores = [res["confidence"] for res in sample_results]
-                    keep_indices = cv2.dnn.NMSBoxes(boxes, scores, self.conf_threshold, self.iou_threshold)
+                    keep_indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores, self.conf_threshold, self.iou_threshold)
                     sample_results = [sample_results[i] for i in keep_indices]
 
                     results.append(sample_results)

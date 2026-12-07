@@ -117,6 +117,17 @@ def mock_formula_image(tmpdir_factory):
 
 
 @pytest.fixture(scope="session")
+def mock_document_page(tmpdir_factory):
+    # A made-up report page: a title, paragraphs, two display formulas, a table, a figure with captions and a footer
+    url = "https://github.com/mindee/doctr/releases/download/v1.2.0/document_example.png"
+    file = BytesIO(requests.get(url).content)
+    fn = str(tmpdir_factory.mktemp("data").join("mock_document_page.png"))
+    with open(fn, "wb") as f:
+        f.write(file.getbuffer())
+    return fn
+
+
+@pytest.fixture(scope="session")
 def mock_figure_page(mock_image_stream, tmpdir_factory):
     # A heading, two paragraphs and a captioned photograph in between
     page = Image.new("RGB", (1240, 1754), (255, 255, 255))
@@ -157,6 +168,17 @@ def mock_text_box(mock_text_box_stream, tmpdir_factory):
     with open(fn, "wb") as f:
         f.write(file.getbuffer())
     return str(fn)
+
+
+@pytest.fixture(scope="session")
+def resized_batch():
+    # A batch of 2 images of a given (height, width): an image and its mirror, resized (square, portrait, landscape)
+    def _resized_batch(image_path: str, shape: tuple[int, int]) -> np.ndarray:
+        image = read_img_as_numpy(image_path)
+        images = (image, np.ascontiguousarray(image[:, ::-1]))
+        return np.stack([cv2.resize(img, shape[::-1], interpolation=cv2.INTER_AREA) for img in images])
+
+    return _resized_batch
 
 
 @pytest.fixture(scope="session")
