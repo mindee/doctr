@@ -12,11 +12,12 @@ import re
 import urllib.error
 import urllib.request
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from tqdm.auto import tqdm
 
-__all__ = ["download_from_url"]
+__all__ = ["download_from_url", "file_name_from_url"]
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,27 @@ def _check_integrity(file_path: str | Path, hash_prefix: str) -> bool:
     return sha_hash[: len(hash_prefix)] == hash_prefix
 
 
+def file_name_from_url(url: str) -> str:
+    """Name of the file a URL points to, without its query string or fragment
+
+    >>> file_name_from_url("https://host/model.pt?download=true")
+    'model.pt'
+    >>> file_name_from_url("https://doctr-static.mindee.com/models?id=v0.4.1/resnet18-244bf390.pt&src=0")
+    'resnet18-244bf390.pt'
+
+    Args:
+        url: the URL of the file
+
+    Returns:
+        the file name: the last segment of the URL path when it has an extension, else the one the query holds
+    """
+    name = PurePosixPath(urlsplit(url).path).name
+    if "." in name:
+        return name
+    # No file name in the path, such as "models?id=v0.4.1/resnet18-244bf390.pt&src=0": the query holds it
+    return url.rpartition("/")[-1].split("&")[0]
+
+
 def download_from_url(
     url: str,
     file_name: str | None = None,
@@ -80,12 +102,7 @@ def download_from_url(
         You can change cache directory location by using `DOCTR_CACHE_DIR` environment variable.
     """
     if not isinstance(file_name, str):
-        # A query string such as "?download=true" is not part of the name of a file. Without a file extension before
-        # it, the query itself holds the name, as in "models?id=v0.4.1/resnet18-244bf390.pt&src=0"
-        path = url.partition("?")[0]
-        if not path.endswith((".pt", ".onnx", ".zip")):
-            path = url
-        file_name = path.rpartition("/")[-1].split("&")[0]
+        file_name = file_name_from_url(url)
 
     cache_dir = (
         str(os.environ.get("DOCTR_CACHE_DIR", os.path.join(os.path.expanduser("~"), ".cache", "doctr")))

@@ -1,3 +1,4 @@
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -202,3 +203,19 @@ def test_abstractdataset(mock_image_path):
     t = ds[0].target
 
     assert t == "AB"
+
+
+def test_vision_dataset_extracts_an_archive_whose_url_has_a_query(tmp_path):
+    # DocArtefacts: ".../models?id=v0.4.0/artefact_detection-13fab8ce.zip&src=0" was saved as "...zip&src=0",
+    # which shutil.unpack_archive does not recognize as a zip file
+    (tmp_path / "datasets").mkdir()
+    with zipfile.ZipFile(tmp_path / "datasets" / "sample.zip", "w") as archive:
+        archive.writestr("images/a.txt", "a")
+    ds = datasets.datasets.VisionDataset(
+        "https://doctr-static.mindee.com/models?id=v0.4.0/sample.zip&src=0",
+        extract_archive=True,
+        download=True,
+        cache_dir=str(tmp_path),
+    )
+    assert ds.root == tmp_path / "datasets" / "sample"
+    assert (ds.root / "images" / "a.txt").read_text() == "a"
