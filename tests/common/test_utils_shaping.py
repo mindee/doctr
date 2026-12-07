@@ -18,12 +18,26 @@ from doctr.utils.shaping import visual_text
         # numbers keep their order and brackets are mirrored
         ("شارع(12)", "(12)ﻉﺭﺎﺷ", "(12)عراش"),
         ("عام 2026", "2026 ﻡﺎﻋ", "2026 ماع"),
+        # harakat are skipped to find the letters a letter joins
+        ("مُحَمَّد", "ﺪَّﻤَﺤُﻣ", "دَّمَحُم"),
+        # tatweel and ZWJ join the letter next to them
+        ("ـبـ", "ـﺒـ", "ـبـ"),
+        ("ب\u200d", "ﺑ", "ب"),
+        # a separator within a number belongs to it, and so does a "%" or "$" next to a European number, but the
+        # digits that follow an Arabic letter are an Arabic number, which "%" and "+" do not stick to
+        ("قسط 1,500", "1,500 ﻂﺴﻗ", "1,500 طسق"),
+        ("הנחה 50%", "50% החנה", "50% החנה"),
+        ("خصم 50%", "%50 ﻢﺼﺧ", "%50 مصخ"),
+        ("س 1+2", "2+1 ﺱ", "2+1 س"),
         # Hebrew: reversed, with the points put before their letter
         ("שלום", "םולש", "םולש"),
         ("שָׁלוֹם", "םֹולָׁש", "םֹולָׁש"),
         # pre-base vowel signs go in front of their consonant cluster
         ("किताब", "िकताब", "िकताब"),
         ("क्षत्रिय", "क्षित्रय", "क्षित्रय"),
+        # a ZWJ within the consonant cluster, and a second pre-base sign
+        ("क्\u200dषि", "िक्ष", "िक्ष"),
+        ("ကြေး", "ေြကး", "ေြကး"),
         # a split vowel keeps its post-base part
         ("கொண்டு", "ெகாண்டு", "ெகாண்டு"),
         ("ကျေးဇူး", "ေကျးဇူး", "ေကျးဇူး"),

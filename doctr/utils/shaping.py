@@ -140,14 +140,21 @@ def _reorder(text: str) -> str:
     classes = [unicodedata.bidirectional(cluster[0]) for cluster in clusters]
     if not any(cls in ("R", "AL") for cls in classes):
         return text
+    last_strong = None
+    for i, cls in enumerate(classes):  # digits after an Arabic letter are an Arabic number
+        if cls in ("L", "R", "AL"):
+            last_strong = cls
+        elif cls == "EN" and last_strong == "AL":
+            classes[i] = "AN"
     kinds = [
         "R" if cls in ("R", "AL") else "L" if cls == "L" else "N" if cls in ("EN", "AN") else "O" for cls in classes
     ]
-    for i, cls in enumerate(classes):  # separators within a number and signs next to it belong to it
-        if kinds[i] == "O" and 0 < i < len(kinds) - 1 and cls in ("ES", "CS") and kinds[i - 1] == kinds[i + 1] == "N":
-            kinds[i] = "N"
-    for i, cls in enumerate(classes):
-        if kinds[i] == "O" and cls == "ET" and "N" in kinds[max(i - 1, 0) : i + 2]:
+    for i, cls in enumerate(classes):  # a separator within a number belongs to it, "+" only to a European one
+        if kinds[i] == "O" and 0 < i < len(kinds) - 1 and classes[i - 1] == classes[i + 1]:
+            if (cls == "CS" and classes[i - 1] in ("EN", "AN")) or (cls == "ES" and classes[i - 1] == "EN"):
+                kinds[i] = "N"
+    for i, cls in enumerate(classes):  # so do the signs next to a European number, such as "%" or "$"
+        if kinds[i] == "O" and cls == "ET" and "EN" in classes[max(i - 1, 0) : i + 2]:
             kinds[i] = "N"
     # neutrals between two left-to-right runs go with them, any other with the right-to-left word
     strong = ["R" if kind == "N" else kind for kind in kinds]
