@@ -532,7 +532,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">anyascii</span><span class="w"> </span><span class="kn">import</span> <span class="n">anyascii</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span><span class="p">,</span> <span class="n">ImageDraw</span><span class="p">,</span> <span class="n">ImageFont</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">.fonts</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_font</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.fonts</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_font</span><span class="p">,</span> <span class="n">get_font_for_text</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.shaping</span><span class="w"> </span><span class="kn">import</span> <span class="n">visual_text</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"synthesize_page"</span><span class="p">,</span> <span class="s2">"synthesize_kie_page"</span><span class="p">]</span>
 
@@ -561,6 +562,43 @@
 
 
 <span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_warn_basic_layout_once</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+        <span class="s2">"Pillow cannot load Raqm here, as FriBiDi is not installed: right-to-left and complex scripts are laid out "</span>
+        <span class="s2">"by a simplified fallback. Install FriBiDi (e.g. `apt install libfribidi0` or `brew install fribidi`) "</span>
+        <span class="s2">"to have them shaped exactly."</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_warn_missing_glyphs_once</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"No installed font has the glyphs of some words, e.g. install the Noto fonts of their script"</span><span class="p">)</span>
+
+
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">4096</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_resolve</span><span class="p">(</span>
+    <span class="n">font</span><span class="p">:</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span> <span class="o">|</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">ImageFont</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span> <span class="o">|</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">ImageFont</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""The font that has the glyphs of a word, and the word as that font has to be given it.</span>
+
+<span class="sd">    The default fonts only hold a few scripts, so a word of another script is drawn in an installed font</span>
+<span class="sd">    that has it. Pillow only shapes text when it can load Raqm, otherwise the word is put into visual</span>
+<span class="sd">    order here, with joined Arabic letters if the font has their presentation forms.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">font</span><span class="p">,</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">font</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="n">text</span><span class="o">.</span><span class="n">isascii</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">font</span><span class="p">,</span> <span class="n">text</span>
+    <span class="n">basic</span> <span class="o">=</span> <span class="n">font</span><span class="o">.</span><span class="n">layout_engine</span> <span class="o">==</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">Layout</span><span class="o">.</span><span class="n">BASIC</span>
+    <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="p">(</span><span class="n">visual_text</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="n">visual_text</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">join</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span> <span class="k">if</span> <span class="n">basic</span> <span class="k">else</span> <span class="p">(</span><span class="n">text</span><span class="p">,):</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">get_font_for_text</span><span class="p">(</span><span class="n">font</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">candidate</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">basic</span> <span class="ow">and</span> <span class="n">candidate</span> <span class="o">!=</span> <span class="n">text</span><span class="p">:</span>
+                <span class="n">_warn_basic_layout_once</span><span class="p">()</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">font</span> <span class="k">if</span> <span class="n">path</span> <span class="o">==</span> <span class="n">font</span><span class="o">.</span><span class="n">path</span> <span class="k">else</span> <span class="n">_cached_font</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">font</span><span class="o">.</span><span class="n">size</span><span class="p">))),</span> <span class="n">candidate</span>
+    <span class="n">_warn_missing_glyphs_once</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">font</span><span class="p">,</span> <span class="n">candidate</span>
+
+
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">_warn_rotation_once</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
     <span class="c1"># lru_cache is thread-safe "warn once" semantics without a mutable global</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Polygons with larger rotations may lead to slightly inaccurate rendering"</span><span class="p">)</span>
@@ -585,18 +623,21 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_text_width</span><span class="p">(</span><span class="n">font</span><span class="p">:</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span> <span class="o">|</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">ImageFont</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stroke</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Width from the drawing origin to the right edge of the ink, so the left bearing counts."""</span>
+    <span class="n">font</span><span class="p">,</span> <span class="n">text</span> <span class="o">=</span> <span class="n">_resolve</span><span class="p">(</span><span class="n">font</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
     <span class="n">bbox</span> <span class="o">=</span> <span class="n">font</span><span class="o">.</span><span class="n">getbbox</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
     <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">bbox</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span> <span class="o">+</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">stroke</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_text_height</span><span class="p">(</span><span class="n">font</span><span class="p">:</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span> <span class="o">|</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">ImageFont</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Height from the top of the ink to the bottom, so the ascender counts."""</span>
+    <span class="n">font</span><span class="p">,</span> <span class="n">text</span> <span class="o">=</span> <span class="n">_resolve</span><span class="p">(</span><span class="n">font</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
     <span class="n">bbox</span> <span class="o">=</span> <span class="n">font</span><span class="o">.</span><span class="n">getbbox</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
     <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">bbox</span><span class="p">[</span><span class="mi">3</span><span class="p">])</span> <span class="o">-</span> <span class="nb">int</span><span class="p">(</span><span class="n">bbox</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="mi">1</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_text_vspan</span><span class="p">(</span><span class="n">font</span><span class="p">:</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">FreeTypeFont</span> <span class="o">|</span> <span class="n">ImageFont</span><span class="o">.</span><span class="n">ImageFont</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Ascender-to-descender span: the vertical extent the "lm" anchor is centered on."""</span>
+    <span class="n">font</span><span class="p">,</span> <span class="n">text</span> <span class="o">=</span> <span class="n">_resolve</span><span class="p">(</span><span class="n">font</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">ascent</span><span class="p">,</span> <span class="n">descent</span> <span class="o">=</span> <span class="n">font</span><span class="o">.</span><span class="n">getmetrics</span><span class="p">()</span>  <span class="c1"># ty: ignore[missing-union-attribute]</span>
         <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">ascent</span> <span class="o">+</span> <span class="n">descent</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
@@ -681,6 +722,7 @@
 <span class="sd">    `stroke` outlines the glyphs in their own colour, which is how a heading is set in bold without</span>
 <span class="sd">    a second font file</span>
 <span class="sd">    """</span>
+    <span class="n">font</span><span class="p">,</span> <span class="n">text</span> <span class="o">=</span> <span class="n">_resolve</span><span class="p">(</span><span class="n">font</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">d</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="n">xy</span><span class="p">,</span> <span class="n">text</span><span class="p">,</span> <span class="n">font</span><span class="o">=</span><span class="n">font</span><span class="p">,</span> <span class="n">fill</span><span class="o">=</span><span class="n">fill</span><span class="p">,</span> <span class="n">anchor</span><span class="o">=</span><span class="n">anchor</span><span class="p">,</span> <span class="n">stroke_width</span><span class="o">=</span><span class="n">stroke</span><span class="p">,</span> <span class="n">stroke_fill</span><span class="o">=</span><span class="n">fill</span><span class="p">)</span>

@@ -727,7 +727,9 @@ server without display:</p>
 <section id="rebuild-the-page-from-its-predictions">
 <h2>Rebuild the page from its predictions<a class="headerlink" href="#rebuild-the-page-from-its-predictions" title="Link to this heading">#</a></h2>
 <p><a class="reference internal" href="../api/io.html#doctr.io.Page.synthesize" title="doctr.io.Page.synthesize"><code class="xref py py-meth docutils literal notranslate"><span class="pre">synthesize()</span></code></a> draws the recognized words at their position on a blank page. It is a quick
-way to eyeball what was read, and where:</p>
+way to eyeball what was read, and where. Words are drawn in an installed font that has their glyphs (install, for
+example, the Noto fonts of a script). Right-to-left and complex scripts are shaped by Pillow when it can load Raqm
+(FriBiDi installed); otherwise a simplified layout is used:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 
 <span class="n">synthetic_pages</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">synthesize</span><span class="p">()</span>  <span class="c1"># one image per page</span>
