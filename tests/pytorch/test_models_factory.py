@@ -6,7 +6,7 @@ import pytest
 
 from doctr import models
 from doctr.datasets import VOCABS
-from doctr.models.factory import _save_model_and_config_for_hf_hub, from_hub, push_to_hf_hub
+from doctr.models.factory import _save_model_and_config_for_hf_hub, from_hub, hub, push_to_hf_hub
 
 
 def test_push_to_hf_hub():
@@ -89,3 +89,22 @@ def test_save_config_for_hf_hub_keeps_vocab(tmp_path):
     # from_hub reads the config in binary mode, so it has to be UTF-8 whatever the locale encoding is
     with open(tmp_path / "config.json", "rb") as f:
         assert json.load(f)["vocab"] == vocab
+
+
+def test_from_hub_keeps_detection_class_names(tmp_path, monkeypatch):
+    # A multi-class detection model has one output channel per class: it has to be rebuilt with its classes
+    class_names = ["dates", "words"]
+    model = models.detection.db_resnet34(pretrained=False, class_names=class_names)
+    _save_model_and_config_for_hf_hub(model, arch="db_resnet34", task="detection", save_dir=str(tmp_path))
+
+    monkeypatch.setattr(hub, "hf_hub_download", lambda repo_id, filename, **kwargs: str(tmp_path / filename))
+    hub_model = from_hub(repo_id="dummy/db-resnet34-multiclass")
+    assert hub_model.class_names == class_names
+
+    # The classes of a model do not change the default ones of its architecture
+    assert models.detection.db_resnet34(pretrained=False).class_names == ["words"]
+    for arch_name in ("linknet_resnet18", "fast_tiny"):
+        model = models.detection.__dict__[arch_name](
+            pretrained=False, pretrained_backbone=False, class_names=class_names
+        )
+        assert model.cfg["class_names"] == class_names

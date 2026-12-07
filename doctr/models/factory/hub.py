@@ -219,7 +219,7 @@ def from_hub(repo_id: str, **kwargs: Any):
             pretrained=False, classes=cfg["classes"], num_classes=cfg["num_classes"]
         )
     elif task == "detection":
-        model = models.detection.__dict__[arch](pretrained=False)
+        model = models.detection.__dict__[arch](pretrained=False, class_names=cfg.get("class_names"))
     elif task == "recognition":
         model = models.recognition.__dict__[arch](pretrained=False, input_shape=cfg["input_shape"], vocab=cfg["vocab"])
     elif task == "layout":

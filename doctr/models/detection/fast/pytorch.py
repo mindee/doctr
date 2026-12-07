@@ -369,7 +369,8 @@ def _fast(
     else:
         kwargs["class_names"] = sorted(kwargs["class_names"])
     # Build the model
-    model = FAST(feat_extractor, cfg=default_cfgs[arch], **kwargs)
+    # The classes are part of the configuration, so that the model can be rebuilt from it (e.g. by `from_hub`)
+    model = FAST(feat_extractor, cfg={**default_cfgs[arch], "class_names": kwargs["class_names"]}, **kwargs)
     # Load pretrained parameters
     if pretrained:
         # The number of class_names is not the same as the number of classes in the pretrained model =>
