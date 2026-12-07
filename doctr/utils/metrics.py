@@ -4,7 +4,9 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 
+import importlib.util
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -346,6 +348,10 @@ class TableCellMetric:
     precision, F1 and the **structure accuracy** (the fraction of matched cells whose logical coordinates
     `[start_col, end_col, start_row, end_row]` exactly equal the ground-truth ones).
 
+    TEDS-S is added to the summary as `teds_s` when `lynxteds` is installed (`pip install lynxteds`): the
+    tree-edit-distance similarity of the two table structures built from the logical coordinates (Zhong et al., 2020),
+    averaged over the tables. Without `lynxteds`, the summary is unchanged.
+
     >>> import numpy as np
     >>> from doctr.utils import TableCellMetric
     >>> metric = TableCellMetric(iou_thresh=0.5)
@@ -365,6 +371,12 @@ class TableCellMetric:
     ) -> None:
         self.iou_thresh = iou_thresh
         self.use_polygons = use_polygons
+        # TEDS-S is reported only when lynxteds is installed (optional, not a docTR requirement)
+        self._teds_s: Callable[[str, str], float] | None = None
+        if importlib.util.find_spec("lynxteds") is not None:
+            from lynxteds import teds_s
+
+            self._teds_s = teds_s
         self.reset()
 
     def update(
@@ -384,6 +396,13 @@ class TableCellMetric:
         """
         if self.use_polygons:
             _check_gt_polygons(gt_cells)
+        if self._teds_s is not None:
+            # Imported here: doctr.io imports doctr.utils
+            from doctr.io.exporters import _logic_to_html
+
+            # Before the early return below: an empty prediction scores 0
+            self.teds_sum += self._teds_s(_logic_to_html(pred_logic), _logic_to_html(gt_logic))
+            self.teds_count += 1
         self.num_gts += gt_cells.shape[0]
         self.num_preds += pred_cells.shape[0]
         if gt_cells.shape[0] == 0 or pred_cells.shape[0] == 0:
@@ -404,7 +423,8 @@ class TableCellMetric:
         """Compute the aggregated metrics.
 
         Returns:
-            a dict with `recall`, `precision`, `f1` (cell detection) and `structure_acc`
+            a dict with `recall`, `precision`, `f1` (cell detection) and `structure_acc`, plus `teds_s` when
+            `lynxteds` is installed
         """
         recall = self.matches / self.num_gts if self.num_gts > 0 else None
         precision = self.matches / self.num_preds if self.num_preds > 0 else None
@@ -413,13 +433,24 @@ class TableCellMetric:
             # No match at all gives a precision and a recall of 0, so an F1 of 0
             f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
         structure_acc = self.struct_matches / self.matches if self.matches > 0 else None
-        return {"recall": recall, "precision": precision, "f1": f1, "structure_acc": structure_acc}
+        out: dict[str, float | None] = {
+            "recall": recall,
+            "precision": precision,
+            "f1": f1,
+            "structure_acc": structure_acc,
+        }
+        if self._teds_s is not None:
+            out["teds_s"] = self.teds_sum / self.teds_count if self.teds_count > 0 else None
+        return out
 
     def reset(self) -> None:
         self.num_gts = 0
         self.num_preds = 0
         self.matches = 0
         self.struct_matches = 0
+        # Scalar accumulators of TEDS-S, which can be summed over several processes
+        self.teds_sum = 0.0
+        self.teds_count = 0
 
 
 class FormulaMetric:

@@ -57,7 +57,15 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False):
 
     val_loss /= batch_cnt
     metrics = val_metric.summary()
-    return val_loss, metrics["recall"], metrics["precision"], metrics["f1"], metrics["structure_acc"]
+    # TEDS-S is in the summary only when lynxteds is installed
+    return (
+        val_loss,
+        metrics["recall"],
+        metrics["precision"],
+        metrics["f1"],
+        metrics["structure_acc"],
+        metrics.get("teds_s"),
+    )
 
 
 def main(args):
@@ -119,10 +127,13 @@ def main(args):
 
     metric = TableCellMetric(iou_thresh=args.iou_thresh, use_polygons=args.rotation)
     pbar.write("Running evaluation")
-    val_loss, recall, precision, f1, struct = evaluate(model, test_loader, batch_transforms, metric, amp=args.amp)
+    val_loss, recall, precision, f1, struct, teds_s = evaluate(
+        model, test_loader, batch_transforms, metric, amp=args.amp
+    )
     pbar.write(
         f"Validation loss: {val_loss:.6f} | Recall: {(recall or 0):.2%} | Precision: {(precision or 0):.2%} "
         f"| F1: {(f1 or 0):.2%} | Structure acc: {(struct or 0):.2%}"
+        + (f" | TEDS-S: {teds_s:.2%}" if teds_s is not None else "")
     )
 
 

@@ -76,6 +76,8 @@ testing = [
     "requests>=2.20.0",
     "psutil>=5.9.5",
     "pandas>=2.0.0",
+    # TEDS-S in TableCellMetric (optional at runtime)
+    "lynxteds>=0.3,<1.0",
 ]
 quality = [
     "ruff>=0.1.5",
@@ -110,6 +112,7 @@ dev = [
     "requests>=2.20.0",
     "psutil>=5.9.5",
     "pandas>=2.0.0",
+    "lynxteds>=0.3,<1.0",
     # Quality
     "ruff>=0.3.0",
     "ty>=1.0",
