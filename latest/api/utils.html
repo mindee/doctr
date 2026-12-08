@@ -1120,6 +1120,9 @@ to have rotated format</p></li>
 counts as a match when its IoU is at least <cite>iou_thresh</cite>. From the matches it reports cell-detection recall,
 precision, F1 and the <strong>structure accuracy</strong> (the fraction of matched cells whose logical coordinates
 <cite>[start_col, end_col, start_row, end_row]</cite> exactly equal the ground-truth ones).</p>
+<p>TEDS-S is added to the summary as <cite>teds_s</cite> when <cite>lynxteds</cite> is installed (<cite>pip install lynxteds</cite>): the
+tree-edit-distance similarity of the two table structures built from the logical coordinates (Zhong et al., 2020),
+averaged over the tables. Without <cite>lynxteds</cite>, the summary is unchanged.</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">doctr.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">TableCellMetric</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">metric</span> <span class="o">=</span> <span class="n">TableCellMetric</span><span class="p">(</span><span class="n">iou_thresh</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
@@ -1158,7 +1161,8 @@ precision, F1 and the <strong>structure accuracy</strong> (the fraction of match
 <dd><p>Compute the aggregated metrics.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>a dict with <cite>recall</cite>, <cite>precision</cite>, <cite>f1</cite> (cell detection) and <cite>structure_acc</cite></p>
+<dd class="field-odd"><p>a dict with <cite>recall</cite>, <cite>precision</cite>, <cite>f1</cite> (cell detection) and <cite>structure_acc</cite>, plus <cite>teds_s</cite> when
+<cite>lynxteds</cite> is installed</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)">dict</a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)">str</a>, <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)">float</a> | None]</p>

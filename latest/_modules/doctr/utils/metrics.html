@@ -525,7 +525,9 @@
 <span class="c1"># See LICENSE or go to &lt;https://opensource.org/licenses/Apache-2.0&gt; for full license details.</span>
 
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">importlib.util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -887,6 +889,10 @@
 <span class="sd">    precision, F1 and the **structure accuracy** (the fraction of matched cells whose logical coordinates</span>
 <span class="sd">    `[start_col, end_col, start_row, end_row]` exactly equal the ground-truth ones).</span>
 
+<span class="sd">    TEDS-S is added to the summary as `teds_s` when `lynxteds` is installed (`pip install lynxteds`): the</span>
+<span class="sd">    tree-edit-distance similarity of the two table structures built from the logical coordinates (Zhong et al., 2020),</span>
+<span class="sd">    averaged over the tables. Without `lynxteds`, the summary is unchanged.</span>
+
 <span class="sd">    &gt;&gt;&gt; import numpy as np</span>
 <span class="sd">    &gt;&gt;&gt; from doctr.utils import TableCellMetric</span>
 <span class="sd">    &gt;&gt;&gt; metric = TableCellMetric(iou_thresh=0.5)</span>
@@ -906,6 +912,12 @@
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">iou_thresh</span> <span class="o">=</span> <span class="n">iou_thresh</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">use_polygons</span> <span class="o">=</span> <span class="n">use_polygons</span>
+        <span class="c1"># TEDS-S is reported only when lynxteds is installed (optional, not a docTR requirement)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_teds_s</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">importlib</span><span class="o">.</span><span class="n">util</span><span class="o">.</span><span class="n">find_spec</span><span class="p">(</span><span class="s2">"lynxteds"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">lynxteds</span><span class="w"> </span><span class="kn">import</span> <span class="n">teds_s</span>
+
+            <span class="bp">self</span><span class="o">.</span><span class="n">_teds_s</span> <span class="o">=</span> <span class="n">teds_s</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">reset</span><span class="p">()</span>
 
 <div class="viewcode-block" id="TableCellMetric.update">
@@ -927,6 +939,13 @@
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_polygons</span><span class="p">:</span>
             <span class="n">_check_gt_polygons</span><span class="p">(</span><span class="n">gt_cells</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_teds_s</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># Imported here: doctr.io imports doctr.utils</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">doctr.io.exporters</span><span class="w"> </span><span class="kn">import</span> <span class="n">_logic_to_html</span>
+
+            <span class="c1"># Before the early return below: an empty prediction scores 0</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">teds_sum</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_teds_s</span><span class="p">(</span><span class="n">_logic_to_html</span><span class="p">(</span><span class="n">pred_logic</span><span class="p">),</span> <span class="n">_logic_to_html</span><span class="p">(</span><span class="n">gt_logic</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">teds_count</span> <span class="o">+=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_gts</span> <span class="o">+=</span> <span class="n">gt_cells</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_preds</span> <span class="o">+=</span> <span class="n">pred_cells</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">gt_cells</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">pred_cells</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
@@ -950,7 +969,8 @@
 <span class="w">        </span><span class="sd">"""Compute the aggregated metrics.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            a dict with `recall`, `precision`, `f1` (cell detection) and `structure_acc`</span>
+<span class="sd">            a dict with `recall`, `precision`, `f1` (cell detection) and `structure_acc`, plus `teds_s` when</span>
+<span class="sd">            `lynxteds` is installed</span>
 <span class="sd">        """</span>
         <span class="n">recall</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">matches</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_gts</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_gts</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="n">precision</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">matches</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_preds</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_preds</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
@@ -959,14 +979,25 @@
             <span class="c1"># No match at all gives a precision and a recall of 0, so an F1 of 0</span>
             <span class="n">f1</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">precision</span> <span class="o">*</span> <span class="n">recall</span> <span class="o">/</span> <span class="p">(</span><span class="n">precision</span> <span class="o">+</span> <span class="n">recall</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">precision</span> <span class="o">+</span> <span class="n">recall</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
         <span class="n">structure_acc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">struct_matches</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">matches</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">matches</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
-        <span class="k">return</span> <span class="p">{</span><span class="s2">"recall"</span><span class="p">:</span> <span class="n">recall</span><span class="p">,</span> <span class="s2">"precision"</span><span class="p">:</span> <span class="n">precision</span><span class="p">,</span> <span class="s2">"f1"</span><span class="p">:</span> <span class="n">f1</span><span class="p">,</span> <span class="s2">"structure_acc"</span><span class="p">:</span> <span class="n">structure_acc</span><span class="p">}</span></div>
+        <span class="n">out</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"recall"</span><span class="p">:</span> <span class="n">recall</span><span class="p">,</span>
+            <span class="s2">"precision"</span><span class="p">:</span> <span class="n">precision</span><span class="p">,</span>
+            <span class="s2">"f1"</span><span class="p">:</span> <span class="n">f1</span><span class="p">,</span>
+            <span class="s2">"structure_acc"</span><span class="p">:</span> <span class="n">structure_acc</span><span class="p">,</span>
+        <span class="p">}</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_teds_s</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">out</span><span class="p">[</span><span class="s2">"teds_s"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">teds_sum</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">teds_count</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">teds_count</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">out</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_gts</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_preds</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">matches</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">struct_matches</span> <span class="o">=</span> <span class="mi">0</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">struct_matches</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="c1"># Scalar accumulators of TEDS-S, which can be summed over several processes</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">teds_sum</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">teds_count</span> <span class="o">=</span> <span class="mi">0</span></div>
 
 
 
