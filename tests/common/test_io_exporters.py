@@ -19,6 +19,7 @@ from doctr.io.exporters import (
     XMLExporter,
     _covering_region_indices,
     _join_caption_lines,
+    _logic_to_html,
     _PageTextExporter,
     ordered_line_words,
     page_reading_order,
@@ -778,6 +779,38 @@ def test_table_html_export_spans():
     expected = '<table>\n<tr><th colspan="2"></th></tr>\n<tr><td></td><td></td></tr>\n</table>'
     assert HTMLExporter().render_table(_table([down, across], 2, 2)) == expected
     assert HTMLExporter().render_table(_table([across, down], 2, 2)) == expected
+
+
+def test_logic_to_html():
+    # [start_col, end_col, start_row, end_row]: a header cell over both columns, then a row of two cells; every cell
+    # is an empty <td> (no header), the merges are written as in the HTML export
+    logic = np.array([[0, 1, 0, 0], [0, 0, 1, 1], [1, 1, 1, 1]], dtype=np.int64)
+    assert _logic_to_html(logic) == (
+        '<html><body><table>\n<tr><td colspan="2"></td></tr>\n<tr><td></td><td></td></tr>\n</table></body></html>'
+    )
+    # A cell over two rows
+    assert _logic_to_html(np.array([[0, 0, 0, 1], [1, 1, 0, 0], [1, 1, 1, 1]])) == (
+        '<html><body><table>\n<tr><td rowspan="2"></td><td></td></tr>\n<tr><td></td></tr>\n</table></body></html>'
+    )
+    # Only the given cells are written: a position no cell covers is left out, so a missing cell lowers TEDS-S
+    assert _logic_to_html(np.array([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1]])) == (
+        "<html><body><table>\n<tr><td></td><td></td></tr>\n<tr><td></td></tr>\n</table></body></html>"
+    )
+    # A row that no cell starts in or crosses is left out too, so that a missing row scores the same wherever it is
+    assert _logic_to_html(np.array([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 2, 2], [1, 1, 2, 2]])) == (
+        "<html><body><table>\n<tr><td></td><td></td></tr>\n<tr><td></td><td></td></tr>\n</table></body></html>"
+    )
+    # A row that a merged cell crosses stays, so that its row span is unchanged
+    assert _logic_to_html(np.array([[0, 0, 0, 1], [1, 1, 0, 0]])) == (
+        '<html><body><table>\n<tr><td rowspan="2"></td><td></td></tr>\n<tr></tr>\n</table></body></html>'
+    )
+    # A cell that starts under a merged cell blocks the merge, as text does in the export
+    assert _logic_to_html(np.array([[0, 1, 0, 0], [1, 1, 0, 0]])) == (
+        "<html><body><table>\n<tr><td></td><td></td></tr>\n</table></body></html>"
+    )
+    # No cell, or no cell inside the table: an empty string, which TEDS scores 0
+    assert _logic_to_html(np.zeros((0, 4), dtype=np.int64)) == ""
+    assert _logic_to_html(np.array([[-1, -1, -1, -1]])) == ""
 
 
 # --- XML / JSON ------------------------------------------------------------------------------------------------------

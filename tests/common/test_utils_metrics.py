@@ -1,3 +1,5 @@
+import importlib.util
+
 import numpy as np
 import pytest
 
@@ -669,6 +671,55 @@ def test_table_cell_metric(use_polygons):
 
     metric.reset()
     assert metric.num_gts == metric.num_preds == metric.matches == metric.struct_matches == 0
+
+
+def test_table_cell_metric_teds_s():
+    pytest.importorskip("lynxteds")
+    # [start_col, end_col, start_row, end_row]: a 3 x 2 table whose first row is one cell spanning both columns
+    gt_logic = np.array([[0, 1, 0, 0], [0, 0, 1, 1], [1, 1, 1, 1], [0, 0, 2, 2], [1, 1, 2, 2]], dtype=np.int64)
+    split_logic = np.concatenate([np.array([[0, 0, 0, 0], [1, 1, 0, 0]]), gt_logic[1:]])
+    # TEDS-S computed once with the reference implementation (IBM's TEDS class, structure_only=True) on the HTML of
+    # `_logic_to_html`; the geometry does not enter TEDS-S
+    cases = [
+        (gt_logic, 1.0),  # identical tables
+        (gt_logic[:3], 0.625),  # a missing row
+        (np.delete(gt_logic, [1, 2], axis=0), 0.625),  # a missing row in the middle: the same score
+        (split_logic, 0.7777777777777778),  # the merged cell predicted as two cells
+        (np.delete(gt_logic, 3, axis=0), 0.875),  # a missing cell
+        (np.zeros((0, 4), dtype=np.int64), 0.0),  # an empty prediction
+        (np.concatenate([gt_logic, [[0, 1, 1, 2]]]), 1.0),  # a spurious merged cell over correct cells: left out
+        (np.concatenate([gt_logic, [[1, 1, 0, 0]]]), 0.7777777777777778),  # a stray cell under the merged cell
+    ]
+
+    def _boxes(logic):
+        return np.tile(np.array([0, 0, 1, 1], dtype=np.float32), (len(logic), 1))
+
+    for pred_logic, expected in cases:
+        metric = metrics.TableCellMetric()
+        metric.update(_boxes(gt_logic), gt_logic, _boxes(pred_logic), pred_logic)
+        assert metric.summary()["teds_s"] == pytest.approx(expected)
+
+    # Averaged over the tables
+    metric = metrics.TableCellMetric()
+    for pred_logic, _ in cases:
+        metric.update(_boxes(gt_logic), gt_logic, _boxes(pred_logic), pred_logic)
+    assert metric.summary()["teds_s"] == pytest.approx(np.mean([expected for _, expected in cases]))
+    assert metric.teds_count == len(cases)
+    metric.reset()
+    assert metric.summary()["teds_s"] is None and metric.teds_count == 0
+
+
+def test_table_cell_metric_without_lynxteds(monkeypatch):
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *args: None if name == "lynxteds" else find_spec(name, *args)
+    )
+    gt_cells = _table_cells(False)
+    gt_logic = np.asarray([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1]], dtype=np.int64)
+    metric = metrics.TableCellMetric()
+    metric.update(gt_cells, gt_logic, gt_cells.copy(), gt_logic.copy())
+    # The summary is the current one: no TEDS-S key
+    assert list(metric.summary()) == ["recall", "precision", "f1", "structure_acc"]
 
 
 def test_formula_metric():

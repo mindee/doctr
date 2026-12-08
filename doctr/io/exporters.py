@@ -4,6 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import re
+from collections.abc import Iterable
 from html import escape as _html_escape
 from html.entities import html5
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
@@ -1126,6 +1127,113 @@ class AsciiDocExporter(_PageTextExporter):
         return f"[{''.join('.' + role for role in roles)}]#{text}#" if roles else text
 
 
+def _spanned_table_html(
+    grid: list[list[str]],
+    spans: Iterable[tuple[int, int, int, int]],
+    header: bool = True,
+    dense: bool = True,
+) -> str:
+    """Render a grid of cell values as an HTML table, with `rowspan` / `colspan` for the merged cells.
+
+    A merge is written when the positions it covers hold no other text and no other merged cell (with `dense=False`,
+    no top-left of another cell either): the one whose top-left comes first (row-major) wins, and with the same
+    top-left, the one ending first. Rows entirely covered by merges from above are dropped (no `<tr></tr>`), and with
+    `dense=False`, so are the rows that no cell starts in or crosses.
+
+    Args:
+        grid: `num_rows` lists of `num_cols` cell values, written as they are (escape them first if needed)
+        spans: the cells, as `(row_start, col_start, row_end, col_end)`
+        header: write the first row with `<th>` (else every cell is a `<td>`)
+        dense: write every position that no merge covers (the layout of the export); else only the positions where a
+            cell starts, so that a missing cell is missing from the table
+
+    Returns:
+        the `<table>` element, or an empty string for an empty grid
+    """
+    if len(grid) == 0 or len(grid[0]) == 0:
+        return ""
+    num_rows, num_cols = len(grid), len(grid[0])
+    ordered = sorted(spans)
+    starts = {(r0, c0) for r0, c0, _, _ in ordered}
+
+    # Top-left position -> (row span, column span) of the merged cells, and the positions they cover
+    merged: dict[tuple[int, int], tuple[int, int]] = {}
+    covered: set[tuple[int, int]] = set()
+    for r0, c0, row_end, col_end in ordered:
+        r1, c1 = min(row_end, num_rows - 1), min(col_end, num_cols - 1)
+        if r0 < 0 or c0 < 0 or r1 < r0 or c1 < c0 or (r1 == r0 and c1 == c0):
+            continue
+        area = {(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)}
+        others = area - {(r0, c0)}
+        # Keep the dense layout when the merge would hide text or cross another merged cell, and with dense=False, when
+        # another cell starts under it: that cell is kept and the merge is left out
+        if (
+            area & covered
+            or any(pos in merged for pos in area)
+            or any(grid[r][c].strip() or (not dense and (r, c) in starts) for r, c in others)
+        ):
+            continue
+        merged[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
+        covered |= others
+
+    # Drop the rows entirely covered by merges from above (no `<tr></tr>`), shrinking the row spans crossing them
+    dropped = {r for r in range(num_rows) if all((r, c) in covered for c in range(num_cols))}
+    if not dense:
+        # Also drop the rows that no cell starts in or crosses: a missing row is left out of the table
+        dropped |= {
+            r for r in range(num_rows) if not any((r, c) in starts or (r, c) in covered for c in range(num_cols))
+        }
+    if dropped:
+        merged = {
+            (r0, c0): (row_span - sum(r in dropped for r in range(r0, r0 + row_span)), col_span)
+            for (r0, c0), (row_span, col_span) in merged.items()
+        }
+
+    def _cell(value: str, tag: str, position: tuple[int, int]) -> str:
+        row_span, col_span = merged.get(position, (1, 1))
+        attrs = (f' rowspan="{row_span}"' if row_span > 1 else "") + (f' colspan="{col_span}"' if col_span > 1 else "")
+        return f"<{tag}{attrs}>{value.strip()}</{tag}>"
+
+    rows = [
+        "<tr>"
+        + "".join(
+            _cell(value, "th" if header and r == 0 else "td", (r, c))
+            for c, value in enumerate(row)
+            if (r, c) not in covered and (dense or (r, c) in starts)
+        )
+        + "</tr>"
+        for r, row in enumerate(grid)
+        if r not in dropped
+    ]
+    return "<table>\n" + "\n".join(rows) + "\n</table>"
+
+
+def _logic_to_html(logic: np.ndarray) -> str:
+    """Build the HTML structure of a table from the logical coordinates of its cells, for structure-only scoring
+    (TEDS-S): every cell is an empty `<td>`, a merged cell gets `rowspan` / `colspan` as in the HTML export, and the
+    table is wrapped in `<html><body>`, the input format of TEDS. Only the given cells are written: a position that no
+    cell covers is left out, so that a missing cell lowers the score, and so is a row that no cell starts in or
+    crosses, so that a missing row scores the same wherever it is. When given cells overlap, a cell that starts under
+    a merged cell blocks the merge, as text does in the export: a spurious merged cell is left out of the structure
+    (it lowers the cell precision only), while a stray cell under a correct merged cell splits it.
+
+    Args:
+        logic: the logical coordinates of the cells, `[start_col, end_col, start_row, end_row]` each, shape (N, 4)
+
+    Returns:
+        the HTML page, or an empty string for a table without cells (which TEDS scores 0)
+    """
+    cells = np.asarray(logic, dtype=np.int64).reshape(-1, 4)
+    if cells.shape[0] == 0:
+        return ""
+    num_rows, num_cols = int(np.max(cells[:, 2:])) + 1, int(np.max(cells[:, :2])) + 1
+    if num_rows <= 0 or num_cols <= 0:
+        return ""
+    grid = [[""] * num_cols for _ in range(num_rows)]
+    spans = ((start_row, start_col, end_row, end_col) for start_col, end_col, start_row, end_row in cells.tolist())
+    return f"<html><body>{_spanned_table_html(grid, spans, header=False, dense=False)}</body></html>"
+
+
 class HTMLExporter(_PageTextExporter):
     """Export OCR results to semantic HTML, with the content sorted in reading order.
 
@@ -1193,53 +1301,10 @@ class HTMLExporter(_PageTextExporter):
     def render_table(self, table: "Table", escape: bool = True) -> str:
         """Render a table as an HTML table (first row used as header). A cell spanning several rows / columns is
         written with `rowspan` / `colspan` when the positions it covers hold no other text."""
-        grid = table.to_grid()
-        if len(grid) == 0 or len(grid[0]) == 0:
-            return ""
-        num_rows, num_cols = len(grid), len(grid[0])
-
-        # Top-left position -> (row span, column span) of the merged cells, and the positions they cover
-        spans: dict[tuple[int, int], tuple[int, int]] = {}
-        covered: set[tuple[int, int]] = set()
-        # The merge whose top-left comes first (row-major) wins, whatever the order of `table.cells`; with the same
-        # top-left, the one ending first
-        for cell in sorted(table.cells, key=lambda cell: (cell.row_start, cell.col_start, cell.row_end, cell.col_end)):
-            r0, c0 = cell.row_start, cell.col_start
-            r1, c1 = min(cell.row_end, num_rows - 1), min(cell.col_end, num_cols - 1)
-            if r0 < 0 or c0 < 0 or r1 < r0 or c1 < c0 or (r1 == r0 and c1 == c0):
-                continue
-            area = {(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)}
-            others = area - {(r0, c0)}
-            # Keep the dense layout when the merge would hide text or cross another merged cell
-            if area & covered or any(pos in spans for pos in area) or any(grid[r][c].strip() for r, c in others):
-                continue
-            spans[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
-            covered |= others
-
-        # Drop the rows entirely covered by merges from above (no `<tr></tr>`), shrinking the row spans crossing them
-        dropped = {r for r in range(num_rows) if all((r, c) in covered for c in range(num_cols))}
-        if dropped:
-            spans = {
-                (r0, c0): (row_span - sum(r in dropped for r in range(r0, r0 + row_span)), col_span)
-                for (r0, c0), (row_span, col_span) in spans.items()
-            }
-
-        def _cell(value: str, tag: str, position: tuple[int, int]) -> str:
-            content = self.escape_text(value) if escape else value
-            row_span, col_span = spans.get(position, (1, 1))
-            attrs = (f' rowspan="{row_span}"' if row_span > 1 else "") + (
-                f' colspan="{col_span}"' if col_span > 1 else ""
-            )
-            return f"<{tag}{attrs}>{content.strip()}</{tag}>"
-
-        rows = [
-            "<tr>"
-            + "".join(_cell(value, "td" if r else "th", (r, c)) for c, value in enumerate(row) if (r, c) not in covered)
-            + "</tr>"
-            for r, row in enumerate(grid)
-            if r not in dropped
-        ]
-        return "<table>\n" + "\n".join(rows) + "\n</table>"
+        grid = [[self.escape_text(value) if escape else value for value in row] for row in table.to_grid()]
+        return _spanned_table_html(
+            grid, ((cell.row_start, cell.col_start, cell.row_end, cell.col_end) for cell in table.cells)
+        )
 
     def export_kie_page(self, page: "KIEPage", direction: str = "auto", escape: bool = True) -> str:
         parts: list[str] = []

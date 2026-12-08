@@ -210,11 +210,19 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False, log=Non
     val_loss, sample_cnt = reduce_sum([val_loss, float(sample_cnt)])
     sync_val_metric(
         val_metric,
-        counters=("num_gts", "num_preds", "matches", "struct_matches"),
+        counters=("num_gts", "num_preds", "matches", "struct_matches", "teds_sum", "teds_count"),
     )
     val_loss /= sample_cnt
     metrics = val_metric.summary()
-    return val_loss, metrics["recall"], metrics["precision"], metrics["f1"], metrics["structure_acc"]
+    # TEDS-S is in the summary only when lynxteds is installed
+    return (
+        val_loss,
+        metrics["recall"],
+        metrics["precision"],
+        metrics["f1"],
+        metrics["structure_acc"],
+        metrics.get("teds_s"),
+    )
 
 
 def main(args):
@@ -317,13 +325,14 @@ def main(args):
         if use_cuda:
             torch.cuda.set_device(device)
         model = model.to(device)
-        val_loss, recall, precision, f1, struct = evaluate(
+        val_loss, recall, precision, f1, struct, teds_s = evaluate(
             model, val_loader, batch_transforms, val_metric, amp=args.amp
         )
         if rank == 0:
             pbar.write(
                 f"Validation loss: {val_loss:.6f} | Recall: {(recall or 0):.2%} | Precision: {(precision or 0):.2%} "
                 f"| F1: {(f1 or 0):.2%} | Structure acc: {(struct or 0):.2%}"
+                + (f" | TEDS-S: {teds_s:.2%}" if teds_s is not None else "")
             )
         if distributed:
             dist.destroy_process_group()
@@ -540,7 +549,7 @@ def main(args):
         )
 
         # Validation loop at the end of each epoch
-        val_loss, recall, precision, f1, struct = evaluate(
+        val_loss, recall, precision, f1, struct, teds_s = evaluate(
             model, val_loader, batch_transforms, val_metric, amp=args.amp, log=log_at_step
         )
 
@@ -561,6 +570,8 @@ def main(args):
                     f"| Recall: {recall:.2%} | Precision: {precision:.2%} "
                     f"| F1: {f1:.2%} | Structure acc: {(struct or 0):.2%}"
                 )
+                if teds_s is not None:
+                    log_msg += f" | TEDS-S: {teds_s:.2%}"
             pbar.write(log_msg)
             if args.wb:
                 wandb.log({
@@ -571,6 +582,7 @@ def main(args):
                     "precision": precision,
                     "f1": f1,
                     "structure_acc": struct,
+                    **({"teds_s": teds_s} if teds_s is not None else {}),
                 })
 
         if args.early_stop and early_stopper.early_stop(val_loss):
