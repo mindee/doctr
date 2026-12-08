@@ -796,6 +796,18 @@ def test_logic_to_html():
     assert _logic_to_html(np.array([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1]])) == (
         "<html><body><table>\n<tr><td></td><td></td></tr>\n<tr><td></td></tr>\n</table></body></html>"
     )
+    # A row that no cell starts in or crosses is left out too, so that a missing row scores the same wherever it is
+    assert _logic_to_html(np.array([[0, 0, 0, 0], [1, 1, 0, 0], [0, 0, 2, 2], [1, 1, 2, 2]])) == (
+        "<html><body><table>\n<tr><td></td><td></td></tr>\n<tr><td></td><td></td></tr>\n</table></body></html>"
+    )
+    # A row that a merged cell crosses stays, so that its row span is unchanged
+    assert _logic_to_html(np.array([[0, 0, 0, 1], [1, 1, 0, 0]])) == (
+        '<html><body><table>\n<tr><td rowspan="2"></td><td></td></tr>\n<tr></tr>\n</table></body></html>'
+    )
+    # A cell that starts under a merged cell blocks the merge, as text does in the export
+    assert _logic_to_html(np.array([[0, 1, 0, 0], [1, 1, 0, 0]])) == (
+        "<html><body><table>\n<tr><td></td><td></td></tr>\n</table></body></html>"
+    )
     # No cell, or no cell inside the table: an empty string, which TEDS scores 0
     assert _logic_to_html(np.zeros((0, 4), dtype=np.int64)) == ""
     assert _logic_to_html(np.array([[-1, -1, -1, -1]])) == ""

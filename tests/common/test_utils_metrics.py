@@ -683,9 +683,12 @@ def test_table_cell_metric_teds_s():
     cases = [
         (gt_logic, 1.0),  # identical tables
         (gt_logic[:3], 0.625),  # a missing row
+        (np.delete(gt_logic, [1, 2], axis=0), 0.625),  # a missing row in the middle: the same score
         (split_logic, 0.7777777777777778),  # the merged cell predicted as two cells
         (np.delete(gt_logic, 3, axis=0), 0.875),  # a missing cell
         (np.zeros((0, 4), dtype=np.int64), 0.0),  # an empty prediction
+        (np.concatenate([gt_logic, [[0, 1, 1, 2]]]), 1.0),  # a spurious merged cell over correct cells: left out
+        (np.concatenate([gt_logic, [[1, 1, 0, 0]]]), 0.7777777777777778),  # a stray cell under the merged cell
     ]
 
     def _boxes(logic):

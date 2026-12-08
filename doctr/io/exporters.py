@@ -1135,9 +1135,10 @@ def _spanned_table_html(
 ) -> str:
     """Render a grid of cell values as an HTML table, with `rowspan` / `colspan` for the merged cells.
 
-    A merge is written when the positions it covers hold no other text and no other merged cell: the one whose
-    top-left comes first (row-major) wins, and with the same top-left, the one ending first. Rows entirely covered by
-    merges from above are dropped (no `<tr></tr>`).
+    A merge is written when the positions it covers hold no other text and no other merged cell (with `dense=False`,
+    no top-left of another cell either): the one whose top-left comes first (row-major) wins, and with the same
+    top-left, the one ending first. Rows entirely covered by merges from above are dropped (no `<tr></tr>`), and with
+    `dense=False`, so are the rows that no cell starts in or crosses.
 
     Args:
         grid: `num_rows` lists of `num_cols` cell values, written as they are (escape them first if needed)
@@ -1164,14 +1165,24 @@ def _spanned_table_html(
             continue
         area = {(r, c) for r in range(r0, r1 + 1) for c in range(c0, c1 + 1)}
         others = area - {(r0, c0)}
-        # Keep the dense layout when the merge would hide text or cross another merged cell
-        if area & covered or any(pos in merged for pos in area) or any(grid[r][c].strip() for r, c in others):
+        # Keep the dense layout when the merge would hide text or cross another merged cell, and with dense=False, when
+        # another cell starts under it: that cell is kept and the merge is left out
+        if (
+            area & covered
+            or any(pos in merged for pos in area)
+            or any(grid[r][c].strip() or (not dense and (r, c) in starts) for r, c in others)
+        ):
             continue
         merged[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
         covered |= others
 
     # Drop the rows entirely covered by merges from above (no `<tr></tr>`), shrinking the row spans crossing them
     dropped = {r for r in range(num_rows) if all((r, c) in covered for c in range(num_cols))}
+    if not dense:
+        # Also drop the rows that no cell starts in or crosses: a missing row is left out of the table
+        dropped |= {
+            r for r in range(num_rows) if not any((r, c) in starts or (r, c) in covered for c in range(num_cols))
+        }
     if dropped:
         merged = {
             (r0, c0): (row_span - sum(r in dropped for r in range(r0, r0 + row_span)), col_span)
@@ -1201,7 +1212,10 @@ def _logic_to_html(logic: np.ndarray) -> str:
     """Build the HTML structure of a table from the logical coordinates of its cells, for structure-only scoring
     (TEDS-S): every cell is an empty `<td>`, a merged cell gets `rowspan` / `colspan` as in the HTML export, and the
     table is wrapped in `<html><body>`, the input format of TEDS. Only the given cells are written: a position that no
-    cell covers is left out, so that a missing cell lowers the score.
+    cell covers is left out, so that a missing cell lowers the score, and so is a row that no cell starts in or
+    crosses, so that a missing row scores the same wherever it is. When given cells overlap, a cell that starts under
+    a merged cell blocks the merge, as text does in the export: a spurious merged cell is left out of the structure
+    (it lowers the cell precision only), while a stray cell under a correct merged cell splits it.
 
     Args:
         logic: the logical coordinates of the cells, `[start_col, end_col, start_row, end_row]` each, shape (N, 4)
