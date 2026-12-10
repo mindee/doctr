@@ -384,3 +384,13 @@ def test_load_pretrained_params_other_shapes_still_fail(tmp_path):
     torch.save(nn.Sequential(nn.Linear(4, 5)).state_dict(), checkpoint)
     with pytest.raises(RuntimeError, match="size mismatch"):
         load_pretrained_params(model, str(checkpoint))
+
+    # A learned positional embedding whose new number of patches makes no grid is not resampled either
+    class Embedding(nn.Module):
+        def __init__(self, num_patches: int) -> None:
+            super().__init__()
+            self.positions = nn.Parameter(torch.zeros(1, 1 + num_patches, 8))
+
+    torch.save(nn.Sequential(Embedding(4)).state_dict(), checkpoint)
+    with pytest.raises(RuntimeError, match="size mismatch"):
+        load_pretrained_params(nn.Sequential(Embedding(6)), str(checkpoint))

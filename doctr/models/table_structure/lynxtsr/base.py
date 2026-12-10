@@ -107,9 +107,7 @@ def _one_cut_per_gap(n, sc, runs, order, base, need, has_text) -> list[int]:
     cum = np.concatenate(([0], np.cumsum(has_text))).tolist()
     wide = GAP_GUARD * _median(np.diff([0] + base + [n]))
 
-    def same_gap(a: int, b: int) -> bool:
-        if a > b:
-            a, b = b, a
+    def same_gap(a: int, b: int) -> bool:  # a < b: a kept cut and its neighbour
         if b - a >= wide:
             return False
         x0, x1 = (a + 1) * STEP, min(b * STEP, len(has_text))

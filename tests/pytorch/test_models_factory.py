@@ -216,6 +216,7 @@ def test_font_style_own_families_from_hub(tmp_path, monkeypatch):
         ["table_structure", "tablecenternet", (3, 512, 512), {"pretrained_backbone": False}],
         ["recognition", "crnn_mobilenet_v3_small", (3, 48, 192), {"pretrained_backbone": False}],
         ["recognition", "vitstr_small", (3, 48, 192), {}],  # its positional embedding depends on the input size
+        ["formula", "formulanet", (3, 128, 384), {}],
     ],
 )
 def test_from_hub_keeps_input_shape(task, arch, input_shape, kwargs, tmp_path, monkeypatch):
@@ -227,6 +228,7 @@ def test_from_hub_keeps_input_shape(task, arch, input_shape, kwargs, tmp_path, m
         "layout": models.layout,
         "table_structure": models.table_structure,
         "recognition": models.recognition,
+        "formula": models.formula,
     }[task]
     model = module.__dict__[arch](pretrained=False, input_shape=input_shape, **kwargs).eval()
     assert tuple(model.cfg["input_shape"]) == input_shape

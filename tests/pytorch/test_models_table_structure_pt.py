@@ -183,6 +183,43 @@ def test_lynxtsr_canvas_size(input_shape):
     assert tuple(predictor.pre_processor.resize.size) == (h, w)
 
 
+def test_lynxtsr_large_grids_and_empty_tables():
+    model = table_structure.lynxtsr(pretrained=False, input_shape=(3, 256, 256)).eval()
+    input_tensor = torch.rand((2, 3, 256, 256))
+    # A grid with more cells than the merger reads: every place is its own cell, with a score of 1, and the merger
+    # leaves it out of the loss
+    model.merger.max_rows = 0
+    with torch.no_grad():
+        preds = model(input_tensor, return_preds=True)["preds"]
+    assert all(len(pred["scores"]) and np.all(pred["scores"] == 1) for pred in preds)
+    model.train()
+    assert torch.isfinite(model(input_tensor, [_grid_target(), _grid_target()])["loss"])
+    # Tables without any cell give the merger nothing to learn
+    model.merger.max_rows = 64
+    empty = {"cells": np.zeros((0, 4), dtype=np.float32), "logic": np.zeros((0, 4), dtype=np.int64)}
+    assert torch.isfinite(model(input_tensor, [empty, empty])["loss"])
+
+
+def test_lynxtsr_helpers():
+    from doctr.models.table_structure.lynxtsr.pytorch import _fit, _focal_binary
+
+    # A profile covering fewer positions than the canvas is padded with zeros
+    profile = torch.ones((1, 2, 3))
+    out = _fit(profile, 32, 50)
+    assert out.shape == (1, 2, 50) and out[..., :48].eq(1).all() and out[..., 48:].eq(0).all()
+    # Without any labelled entry, the binary focal loss is 0 and still has a gradient path
+    logits = torch.zeros(4, requires_grad=True)
+    loss = _focal_binary(logits, torch.full((4,), -1))
+    assert loss.item() == 0 and loss.requires_grad
+
+
+def test_table_predictor_unknown_arch():
+    with pytest.raises(ValueError, match="unknown architecture"):
+        table_structure.zoo.table_predictor("unknown_arch", pretrained=False)
+    with pytest.raises(ValueError, match="unknown architecture"):
+        table_structure.zoo.table_predictor(torch.nn.Identity(), pretrained=False)
+
+
 @pytest.mark.parametrize("input_shape", [(3, 487, 488), (3, 32, 32), (488, 488)])
 def test_lynxtsr_invalid_canvas_size(input_shape):
     with pytest.raises(ValueError, match="even canvas"):
