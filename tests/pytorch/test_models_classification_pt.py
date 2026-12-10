@@ -49,6 +49,7 @@ def _test_classification(model, input_shape, output_size, batch_size=2):
         ["vit_det_m", (3, 32, 32), (126,)],
         ["starnet_s3", (3, 32, 32), (126,)],
         ["hgnetv2_b4", (3, 32, 32), (126,)],
+        ["pplcnet_x1_0", (3, 32, 32), (126,)],
     ],
 )
 def test_classification_architectures(arch_name, input_shape, output_size):

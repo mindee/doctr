@@ -99,7 +99,16 @@ class TablePredictor(nn.Module):
         self.model, processed_batches = set_device_and_dtype(
             self.model, processed_batches, _params.device, _params.dtype
         )
-        predicted_batches = [self.model(batch, return_preds=True, **kwargs) for batch in processed_batches]
+        batch_kwargs: list[dict[str, Any]] = [{} for _ in processed_batches]
+        if getattr(self.model, "needs_page_shapes", False):
+            # The model places the table's edges on its canvas from the pages' sizes (e.g. LynxTSR)
+            bs = self.pre_processor.batch_size
+            shapes = [page.shape[:2] for page in pages]
+            batch_kwargs = [{"page_shapes": shapes[idx * bs : (idx + 1) * bs]} for idx in range(len(processed_batches))]
+        predicted_batches = [
+            self.model(batch, return_preds=True, **extra, **kwargs)
+            for batch, extra in zip(processed_batches, batch_kwargs)
+        ]
         preds = [pred for batch in predicted_batches for pred in batch["preds"]]
 
         rectified = _remove_padding(

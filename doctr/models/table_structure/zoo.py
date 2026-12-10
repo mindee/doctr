@@ -9,11 +9,12 @@ from doctr.models.utils import _CompiledModule
 
 from .. import table_structure
 from ..preprocessor import PreProcessor
+from .lynxtsr import LynxTSR, LynxTSRResize
 from .predictor import TablePredictor
 
 __all__ = ["table_predictor"]
 
-ARCHS: list[str] = ["tablecenternet"]
+ARCHS: list[str] = ["tablecenternet", "lynxtsr"]
 
 
 def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = False, **kwargs: Any) -> TablePredictor:
@@ -22,7 +23,7 @@ def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = False,
             raise ValueError(f"unknown architecture '{arch}'")
         _model = table_structure.__dict__[arch](pretrained=pretrained, assume_straight_pages=assume_straight_pages)
     else:
-        allowed_archs = [table_structure.TableCenterNet, _CompiledModule]
+        allowed_archs = [table_structure.TableCenterNet, table_structure.LynxTSR, _CompiledModule]
         if not isinstance(arch, tuple(allowed_archs)):
             raise ValueError(f"unknown architecture: {type(arch)}")
         _model = arch
@@ -36,8 +37,12 @@ def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = False,
     kwargs.setdefault("preserve_aspect_ratio", True)
     kwargs.setdefault("symmetric_pad", True)
     chunk_size = kwargs.pop("chunk_size", 32)
+    pre_processor = PreProcessor(_model.cfg["input_shape"][1:], **kwargs)
+    if isinstance(getattr(_model, "_orig_mod", _model), LynxTSR):
+        # LynxTSR reads its own canvas (OpenCV's resize, top left): docTR's antialiased resize changes its structure
+        pre_processor.resize = LynxTSRResize(_model.cfg["input_shape"][1])
     predictor = TablePredictor(
-        PreProcessor(_model.cfg["input_shape"][1:], **kwargs),
+        pre_processor,
         _model,
         chunk_size=chunk_size,
     )
@@ -67,7 +72,8 @@ def table_predictor(
         assume_straight_pages: if True, fit straight boxes to the detected cells
         preserve_aspect_ratio: if True, pad the input document image to preserve the aspect ratio before
             running the model on it
-        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right
+        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right (LynxTSR always reads
+            its own canvas: the table at the top left, cf. `LynxTSRResize`)
         batch_size: number of samples the model processes in parallel
         chunk_size: maximum number of table images decoded and processed at once (32 by default): longer inputs and
             lazy page sources (cf. `DocumentFile.from_images(..., lazy=True)`) are processed chunk by chunk

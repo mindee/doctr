@@ -16,6 +16,7 @@ from doctr.models.utils import _CompiledModule, export_model_to_onnx
     "arch_name, input_shape",
     [
         ["tablecenternet", (3, 1024, 1024)],
+        ["lynxtsr", (3, 488, 488)],
     ],
 )
 # Coverage tracing slows the (pure Python) dynamo export down ~3x: its code paths are covered by the other tests
@@ -27,9 +28,10 @@ def test_models_onnx_export(arch_name, input_shape, dynamo):
     batch_size = 2
     model = table_structure.__dict__[arch_name](pretrained=True, exportable=True).eval()
     dummy_input = torch.rand((batch_size, *input_shape), dtype=torch.float32)
-    head_names = list(model.heads.keys())
     with torch.inference_mode():
         pt = model(dummy_input)
+    # The exportable models return a dict of named maps
+    head_names = list(pt.keys())
     pt_out = {name: pt[name].detach().cpu().numpy() for name in head_names}
     with tempfile.TemporaryDirectory() as tmpdir:
         # Export (the multi-head model relies on the generalized export helper to name every output)
@@ -64,16 +66,18 @@ def test_models_onnx_export(arch_name, input_shape, dynamo):
     "arch_name",
     [
         "tablecenternet",
+        "lynxtsr",
     ],
 )
 def test_torch_compiled_models(arch_name, mock_table_image):
     doc = DocumentFile.from_images([mock_table_image])
-    predictor = table_structure.zoo.table_predictor(arch_name, pretrained=True)
+    # The same weights for both predictors (a model without a released checkpoint is randomly initialized)
+    base = table_structure.__dict__[arch_name](pretrained=True).eval()
+    predictor = table_structure.zoo.table_predictor(base)
     assert isinstance(predictor, TablePredictor)
     out = predictor(doc)
 
     # Compile the model
-    base = table_structure.__dict__[arch_name](pretrained=True).eval()
     compiled_model = torch.compile(base)
     assert isinstance(compiled_model, _CompiledModule)
     compiled_predictor = table_structure.zoo.table_predictor(compiled_model)

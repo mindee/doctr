@@ -8,6 +8,7 @@ Table structure models parse the image of a table into a machine-understandable 
 | Architecture | Paper |
 | --- | --- |
 | {func}`~doctr.models.table_structure.tablecenternet` {bdg-secondary}`default` | [TableCenterNet: A one-stage network for table structure recognition](https://arxiv.org/abs/2504.17522) |
+| {func}`~doctr.models.table_structure.lynxtsr` | [LynxTSR: An 11.9M-Parameter Table Structure Recognizer That Holds Up Away From Its Training Data](https://github.com/torvexlabs/lynxtsr) |
 
 ## Benchmark
 
@@ -29,6 +30,8 @@ predictor = ocr_predictor(pretrained=True, detect_tables=True)
 
 # On its own, on images of tables
 tables = table_predictor("tablecenternet", pretrained=True)
+# LynxTSR reads its own canvas: the table at the top left of a 488 x 488 image (cf. `LynxTSRResize`)
+tables = table_predictor("lynxtsr", pretrained=True)
 ```
 
 See [](../user_guide/layout_and_tables.md#table-structure-recognition) to work with the recognized tables.
