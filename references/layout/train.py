@@ -368,6 +368,7 @@ def main(args):
         model = layout.__dict__[args.arch](
             pretrained=args.pretrained,
             assume_straight_pages=not args.rotation,
+            input_shape=(3, args.input_size, args.input_size),
             class_names=class_names,
         )
 

@@ -466,20 +466,22 @@ def from_hub(repo_id: str, **kwargs: Any):
     cfg.pop("arch")
     cfg.pop("task")
 
+    # Every model is rebuilt with the input size it was trained with
+    shape = {"input_shape": tuple(cfg["input_shape"])} if "input_shape" in cfg else {}
     if task in ("classification", "crop_orientation", "page_orientation", "font_style"):
         model = models.classification.__dict__[arch](
-            pretrained=False, classes=cfg["classes"], num_classes=cfg["num_classes"]
+            pretrained=False, classes=cfg["classes"], num_classes=cfg["num_classes"], **shape
         )
     elif task == "detection":
-        model = models.detection.__dict__[arch](pretrained=False, class_names=cfg.get("class_names"))
+        model = models.detection.__dict__[arch](pretrained=False, class_names=cfg.get("class_names"), **shape)
     elif task == "recognition":
-        model = models.recognition.__dict__[arch](pretrained=False, input_shape=cfg["input_shape"], vocab=cfg["vocab"])
+        model = models.recognition.__dict__[arch](pretrained=False, vocab=cfg["vocab"], **shape)
     elif task == "layout":
-        model = models.layout.__dict__[arch](pretrained=False, class_names=cfg["class_names"])
+        model = models.layout.__dict__[arch](pretrained=False, class_names=cfg["class_names"], **shape)
     elif task == "table_structure":
-        model = models.table_structure.__dict__[arch](pretrained=False)
+        model = models.table_structure.__dict__[arch](pretrained=False, **shape)
     elif task == "formula":
-        model = models.formula.__dict__[arch](pretrained=False, input_shape=cfg["input_shape"], vocab=cfg["vocab"])
+        model = models.formula.__dict__[arch](pretrained=False, vocab=cfg["vocab"], **shape)
 
     # update model cfg
     model.cfg = cfg

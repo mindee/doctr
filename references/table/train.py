@@ -313,7 +313,11 @@ def main(args):
     batch_transforms = Normalize(mean=mean, std=std)
 
     with barrier_download(rank, distributed):
-        model = table_structure.__dict__[args.arch](pretrained=args.pretrained, assume_straight_pages=not args.rotation)
+        model = table_structure.__dict__[args.arch](
+            pretrained=args.pretrained,
+            assume_straight_pages=not args.rotation,
+            input_shape=(3, args.input_size, args.input_size),
+        )
 
     if isinstance(args.resume, str):
         pbar.write(f"Resuming {args.resume}")

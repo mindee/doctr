@@ -499,7 +499,9 @@ def _tablecenternet(
     # 4 stages - all starnet variants
     feat_extractor = IntermediateLayerGetter(backbone, {str(idx): str(idx) for idx in range(5)})
 
-    model = TableCenterNet(feat_extractor, cfg=default_cfgs[arch], **kwargs)
+    # The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration)
+    input_shape = tuple(kwargs.pop("input_shape", default_cfgs[arch]["input_shape"]))
+    model = TableCenterNet(feat_extractor, cfg={**default_cfgs[arch], "input_shape": input_shape}, **kwargs)
     # Load pretrained parameters
     if pretrained:
         model.from_pretrained(default_cfgs[arch]["url"], ignore_keys=None)

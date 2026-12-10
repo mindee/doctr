@@ -6,7 +6,8 @@ the community in one line, and publish your own.
 ## Load a model from the Hub
 
 {func}`~doctr.models.factory.from_hub` downloads a model and rebuilds it with its configuration (architecture, vocabulary,
-classes...). Plug it into any predictor:
+classes, input size...). Plug it into any predictor: it preprocesses the inputs to the size the model was trained with
+(the `--input_size` of the training scripts).
 
 ```python
 from doctr.io import DocumentFile

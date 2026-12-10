@@ -338,3 +338,49 @@ def test_add_whitelist_strategy_errors():
         add_whitelist(model, VOCABS["german"], strategy="nearest", mapping="closest")
     with pytest.raises(ValueError):  # unsupported mapping type
         add_whitelist(model, VOCABS["german"], strategy="nearest", mapping=123)
+
+
+@pytest.mark.parametrize(
+    "module, arch, key",
+    [
+        ["recognition", "vitstr_small", "feat_extractor.0.positions"],  # learned, rectangular patch grid
+        ["recognition", "parseq", "feat_extractor.0.positions"],
+        ["classification", "vit_det_s", "0.pos_embed"],  # learned, square patch grid
+        ["recognition", "master", "positional_encoding.pe"],  # sinusoidal: a function of the position
+    ],
+)
+def test_load_pretrained_params_other_input_size(module, arch, key, tmp_path):
+    # A checkpoint of the default input size loads into a model built for another input size, without retraining:
+    # the positional embeddings are fitted to the input size of the model
+    from doctr import models
+
+    builder = getattr(models, module).__dict__[arch]
+    default = builder(pretrained=False)
+    checkpoint = tmp_path / f"{arch}.pt"
+    torch.save(default.state_dict(), checkpoint)
+    _, height, width = default.cfg["input_shape"]
+    input_shape = (3, height * 3 // 2, width * 3 // 2) if module == "recognition" else (3, height * 2, width * 2)
+    model = builder(pretrained=False, input_shape=input_shape)
+    load_pretrained_params(model, str(checkpoint))
+    loaded, original = model.state_dict()[key], default.state_dict()[key]
+    assert loaded.shape != original.shape
+    if key.endswith("pe"):
+        # the sinusoidal encoding of the model is kept
+        assert torch.equal(loaded, builder(pretrained=False, input_shape=input_shape).state_dict()[key])
+    else:
+        assert torch.equal(loaded[:, 0], original[:, 0])  # the class token
+    # the other parameters are those of the checkpoint
+    assert all(
+        torch.equal(v, model.state_dict()[k])
+        for k, v in default.state_dict().items()
+        if v.shape == model.state_dict()[k].shape
+    )
+
+
+def test_load_pretrained_params_other_shapes_still_fail(tmp_path):
+    # Only the positional embeddings are fitted: any other shape mismatch is an error
+    model = nn.Sequential(nn.Linear(4, 3))
+    checkpoint = tmp_path / "linear.pt"
+    torch.save(nn.Sequential(nn.Linear(4, 5)).state_dict(), checkpoint)
+    with pytest.raises(RuntimeError, match="size mismatch"):
+        load_pretrained_params(model, str(checkpoint))

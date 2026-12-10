@@ -27,7 +27,7 @@ You can start your training in PyTorch:
 python references/classification/train_orientation.py resnet18 --type page --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5
 ```
 
-The type can be either `page` for document images or `crop` for word crops.
+The type can be either `page` for document images or `crop` for word crops. The inputs are resized to 512 x 512 (`page`) or 256 x 256 (`crop`): `--input_size H W` sets another size, saved in the model configuration, so that the predictors and `from_hub` use it.
 
 The training images are expected upright: each sample is rotated by one of the 4 orientations before being resized and padded, like the inputs at inference. `--class-prior` draws the orientations with the given probabilities (order `0 -90 180 90`, uniform by default): most pages and crops are upright in practice, and a prior such as `--class-prior 0.4 0.2 0.2 0.2` keeps ambiguous inputs (digits, short tokens, single characters) upright instead of rotating them at random. The validation set always uses uniform orientations.
 
@@ -39,7 +39,7 @@ The font style classifier predicts, for each word crop, its emphasis (bold, ital
 python references/classification/train_font_style.py mobilenet_v3_small_font_style --train_path path/to/train --val_path path/to/val --epochs 100 --batch_size 256 --class-weights underline strikethrough color highlight category family --label-smoothing 0.1 --amp
 ```
 
-The checkpoint with the best mean macro F1 score of the attributes is kept, and the accuracy and macro F1 score of each attribute is reported after each epoch. `--class-weights` weights the classes of each attribute (or of the listed ones) by their inverse square root frequency (rare styles such as strikethrough or highlight): leave bold, italic and handwritten out, or the classifier calls ambiguous words bold or handwritten, whereas most words of a page are regular and printed, and `--label-smoothing` helps with the many near-identical font families. The augmentations leave the colors unchanged, as they are labels.
+The checkpoint with the best mean macro F1 score of the attributes is kept, and the accuracy and macro F1 score of each attribute is reported after each epoch. `--class-weights` weights the classes of each attribute (or of the listed ones) by their inverse square root frequency (rare styles such as strikethrough or highlight): leave bold, italic and handwritten out, or the classifier calls ambiguous words bold or handwritten, whereas most words of a page are regular and printed, and `--label-smoothing` helps with the many near-identical font families. The augmentations leave the colors unchanged, as they are labels. The word crops are resized to 64 x 256 (H x W): `--input_size H W` sets another size, saved in the model configuration, so that `font_style_predictor` and `from_hub` use it.
 
 The font families are those of the dataset: the families of the train and val labels, sorted by name, so the model learns your own families. The other attributes keep their classes. With `--pretrained`, the classification layer is initialized again when the families differ from those of the pretrained model (`doctr.datasets.FONT_FAMILIES`).
 

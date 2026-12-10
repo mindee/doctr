@@ -202,3 +202,44 @@ def test_font_style_own_families_from_hub(tmp_path, monkeypatch):
 
     card = _model_card(model, "user/font-style", "mobilenet_v3_small_font_style", "font_style")
     assert "`family`: 3 classes (`Family A`, `Family B`, `Family C`)" in card
+
+
+@pytest.mark.parametrize(
+    "task, arch, input_shape, kwargs",
+    [
+        ["classification", "mobilenet_v3_small", (3, 48, 48), {}],
+        ["classification", "vit_s", (3, 64, 64), {}],  # its positional embedding depends on the input size
+        ["crop_orientation", "mobilenet_v3_small_crop_orientation", (3, 128, 128), {}],
+        ["detection", "fast_tiny", (3, 512, 512), {"pretrained_backbone": False}],
+        ["layout", "lw_detr_s", (3, 512, 512), {}],
+        ["table_structure", "tablecenternet", (3, 512, 512), {"pretrained_backbone": False}],
+        ["recognition", "crnn_mobilenet_v3_small", (3, 48, 192), {"pretrained_backbone": False}],
+        ["recognition", "vitstr_small", (3, 48, 192), {}],  # its positional embedding depends on the input size
+    ],
+)
+def test_from_hub_keeps_input_shape(task, arch, input_shape, kwargs, tmp_path, monkeypatch):
+    # A model trained with another input size than the default one is rebuilt with it
+    module = {
+        "classification": models.classification,
+        "crop_orientation": models.classification,
+        "detection": models.detection,
+        "layout": models.layout,
+        "table_structure": models.table_structure,
+        "recognition": models.recognition,
+    }[task]
+    model = module.__dict__[arch](pretrained=False, input_shape=input_shape, **kwargs).eval()
+    assert tuple(model.cfg["input_shape"]) == input_shape
+    _save_model_and_config_for_hf_hub(model, save_dir=str(tmp_path), arch=arch, task=task)
+
+    monkeypatch.setattr(hub, "hf_hub_download", lambda repo_id, filename, **kwargs: str(tmp_path / filename))
+    hub_model = from_hub(f"user/{arch}").eval()
+    assert tuple(hub_model.cfg["input_shape"]) == input_shape
+    assert {k: v.shape for k, v in hub_model.state_dict().items()} == {
+        k: v.shape for k, v in model.state_dict().items()
+    }
+    if task in ("classification", "crop_orientation"):
+        inputs = torch.rand((1, *input_shape))
+        with torch.no_grad():
+            assert torch.allclose(model(inputs), hub_model(inputs))
+    # The default input size of the architecture does not change
+    assert tuple(module.__dict__[arch](pretrained=False, **kwargs).cfg["input_shape"]) != input_shape

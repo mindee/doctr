@@ -367,6 +367,7 @@ def main(args):
         model = detection.__dict__[args.arch](
             pretrained=args.pretrained,
             assume_straight_pages=not args.rotation,
+            input_shape=(3, args.input_size, args.input_size),
             class_names=class_names,
             mask_empty_classes=args.mask_empty_classes,
         )
