@@ -30,7 +30,7 @@ default_cfgs: dict[str, dict[str, Any]] = {
         "mean": (0.406, 0.456, 0.485),
         "std": (0.225, 0.224, 0.229),
         "input_shape": (3, 488, 488),
-        "url": None,
+        "url": "https://github.com/sibisrinivasb/doctr/releases/download/lynxtsr-weights-0.2.0/lynxtsr-30e0b8c7.pt",
     },
 }
 
