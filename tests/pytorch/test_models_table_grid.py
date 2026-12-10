@@ -127,6 +127,14 @@ def test_fill_table_grid_split_rows():
     grid, _, _ = _table(cells, logic, words)
     assert grid == [["Unit price", "Qty"], ["10", "2"]]
 
+    # A title on 2 lines next to its paragraphs on 6 lines (e.g. the terms of a contract) shares 2 of the 6 lines:
+    # the row is not split along the paragraph lines
+    cells, logic = _grid([100, 300, 500], [100, 160, 520])
+    words = {"Name": _word(200, 130), "Value": _word(400, 130), "Water": _word(200, 190), "damage": _word(200, 220)}
+    words |= {f"line{k}": _word(400, 190 + 30 * k) for k in range(6)}
+    grid, _, _ = _table(cells, logic, words)
+    assert grid == [["Name", "Value"], ["Water damage", " ".join(f"line{k}" for k in range(6))]]
+
     # A cell shorter than its row holds a word of its slot lying below it: the split cells enclose their text
     cells, logic = _grid([100, 300, 500, 700], [100, 160, 340])
     cells[4, 3] = 200

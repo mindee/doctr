@@ -269,8 +269,14 @@ def _split_rows(grid: _Grid, line_height: float) -> None:
             continue
         line_of = dict(zip(words, _group(centers[words], line_height / 2).tolist()))
         n_lines = max(line_of.values()) + 1
-        multi = [i for i in filled if len({line_of[w] for w in grid.cell_words[i]}) > 1]
+        cell_lines = [{line_of[w] for w in grid.cell_words[i]} for i in filled]
+        multi = [i for i, lines in zip(filled, cell_lines) if len(lines) > 1]
         if len(multi) < 2 or 2 * len(multi) < len(filled):
+            continue
+        # Merged rows put text level in several cells on most lines: a long cell next to a short multi-line one (e.g. a
+        # title and its paragraphs) shares only a few lines and keeps its row
+        shared = sum(1 for k in range(n_lines) if sum(k in lines for lines in cell_lines) >= 2)
+        if 2 * shared < n_lines:
             continue
         for lc in grid.logic:  # the rows below move down, the cells spanning the row grow
             if not lc[0] == lc[1] == r:
