@@ -15,7 +15,7 @@ from torch import nn
 
 from doctr.datasets import VOCABS
 
-from ...utils import load_pretrained_params
+from ...utils import conv_sequence_pt, load_pretrained_params
 
 __all__ = ["PPLCNet", "pplcnet_x1_0"]
 
@@ -37,38 +37,23 @@ def _make_divisible(value: float, divisor: int = 8) -> int:
     return new_value + divisor if new_value < 0.9 * value else new_value
 
 
-class ConvBNAct(nn.Sequential):
-    """A convolution (without bias) followed by batch-norm and a hard-swish activation
-
-    Args:
-        in_channels: number of input channels
-        out_channels: number of output channels
-        kernel_size: size of the convolution kernel
-        stride: stride of the convolution
-        groups: number of groups of the convolution
-    """
-
-    def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        kernel_size: int,
-        stride: int = 1,
-        groups: int = 1,
-    ) -> None:
-        super().__init__(
-            nn.Conv2d(
-                in_channels,
-                out_channels,
-                kernel_size,
-                stride=stride,
-                padding=(kernel_size - 1) // 2,
-                groups=groups,
-                bias=False,
-            ),
-            nn.BatchNorm2d(out_channels),
-            nn.Hardswish(),
+def _conv_bn_act(
+    in_channels: int, out_channels: int, kernel_size: int, stride: int = 1, groups: int = 1
+) -> nn.Sequential:
+    """A convolution (without bias) followed by batch-norm and a hard-swish activation"""
+    return nn.Sequential(
+        *conv_sequence_pt(
+            in_channels,
+            out_channels,
+            act=True,
+            bn=True,
+            activation=nn.Hardswish(),
+            kernel_size=kernel_size,
+            stride=stride,
+            padding=(kernel_size - 1) // 2,
+            groups=groups,
         )
+    )
 
 
 class SEModule(nn.Module):
@@ -104,10 +89,10 @@ class DepthwiseSeparable(nn.Sequential):
 
     def __init__(self, in_channels: int, out_channels: int, kernel_size: int, stride: int, use_se: bool) -> None:
         layers: OrderedDict[str, nn.Module] = OrderedDict()
-        layers["dw_conv"] = ConvBNAct(in_channels, in_channels, kernel_size, stride, groups=in_channels)
+        layers["dw_conv"] = _conv_bn_act(in_channels, in_channels, kernel_size, stride, groups=in_channels)
         if use_se:
             layers["se"] = SEModule(in_channels)
-        layers["pw_conv"] = ConvBNAct(in_channels, out_channels, 1)
+        layers["pw_conv"] = _conv_bn_act(in_channels, out_channels, 1)
         super().__init__(layers)
 
 
@@ -143,7 +128,7 @@ class PPLCNet(nn.Sequential):
             ]
 
         _layers: list[nn.Module] = [
-            nn.Sequential(ConvBNAct(3, _make_divisible(16 * scale), 3, stride=2), *_group(blocks[0])),
+            nn.Sequential(_conv_bn_act(3, _make_divisible(16 * scale), 3, stride=2), *_group(blocks[0])),
             *(nn.Sequential(*_group(group)) for group in blocks[1:]),
         ]
         # Output channels of the stem and of each stage

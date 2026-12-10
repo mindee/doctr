@@ -22,7 +22,7 @@ from doctr.transforms import Resize
 from doctr.utils import Sample
 
 from ...classification import pplcnet_x1_0
-from ...utils import load_pretrained_params
+from ...utils import conv_sequence_pt, load_pretrained_params
 from .base import MAX_CELLS, START, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, printer
 
 __all__ = ["LynxTSR", "LynxTSRResize", "lynxtsr"]
@@ -53,59 +53,38 @@ _ROW_DOWNS = (4, 3, 1, 1, 8)
 _COL_DOWNS = (4, 3, 1, 1)
 
 
-class _ConvBNAct(nn.Module):
-    """A convolution (without bias) followed by batch-norm and a hard-swish activation
-
-    Args:
-        in_channels: number of input channels
-        out_channels: number of output channels
-        kernel_size: size of the convolution kernel
-        stride: stride of the convolution
-        groups: number of groups of the convolution
-    """
-
-    def __init__(
-        self, in_channels: int, out_channels: int, kernel_size: int = 1, stride: int = 1, groups: int = 1
-    ) -> None:
-        super().__init__()
-        self.conv = nn.Conv2d(
-            in_channels,
-            out_channels,
-            kernel_size,
-            stride=stride,
-            padding=(kernel_size - 1) // 2,
-            groups=groups,
-            bias=False,
-        )
-        self.bn = nn.BatchNorm2d(out_channels)
-        self.act = nn.Hardswish()
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.act(self.bn(self.conv(x)))
+def _conv_bn_act(
+    in_channels: int, out_channels: int, kernel_size: int = 1, stride: int = 1, groups: int = 1
+) -> list[nn.Module]:
+    """A convolution (without bias) followed by batch-norm and a hard-swish activation"""
+    return conv_sequence_pt(
+        in_channels,
+        out_channels,
+        act=True,
+        bn=True,
+        activation=nn.Hardswish(),
+        kernel_size=kernel_size,
+        stride=stride,
+        padding=(kernel_size - 1) // 2,
+        groups=groups,
+    )
 
 
-class _DPModule(nn.Module):
+def _dp_module(channels: int, kernel_size: int, stride: int = 1) -> nn.Sequential:
     """A depth-wise convolution and a point-wise convolution, each followed by batch-norm and a hard-swish activation
 
     Args:
         channels: number of input (and output) channels
         kernel_size: size of the depth-wise kernel
         stride: stride of the depth-wise convolution
+
+    Returns:
+        the module
     """
-
-    def __init__(self, channels: int, kernel_size: int, stride: int = 1) -> None:
-        super().__init__()
-        self.dwconv = nn.Conv2d(
-            channels, channels, kernel_size, stride=stride, padding=(kernel_size - 1) // 2, groups=channels, bias=False
-        )
-        self.bn1 = nn.BatchNorm2d(channels)
-        self.pwconv = nn.Conv2d(channels, channels, 1, bias=False)
-        self.bn2 = nn.BatchNorm2d(channels)
-        self.act = nn.Hardswish()
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.act(self.bn1(self.dwconv(x)))
-        return self.act(self.bn2(self.pwconv(x)))
+    return nn.Sequential(
+        *_conv_bn_act(channels, channels, kernel_size, stride=stride, groups=channels),
+        *_conv_bn_act(channels, channels, 1),
+    )
 
 
 class _Bottleneck(nn.Module):
@@ -118,8 +97,8 @@ class _Bottleneck(nn.Module):
 
     def __init__(self, channels: int, kernel_size: int) -> None:
         super().__init__()
-        self.conv1 = _ConvBNAct(channels, channels, 1)
-        self.conv2 = _DPModule(channels, kernel_size)
+        self.conv1 = nn.Sequential(*_conv_bn_act(channels, channels, 1))
+        self.conv2 = _dp_module(channels, kernel_size)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.conv2(self.conv1(x))
@@ -138,9 +117,9 @@ class _CSPLayer(nn.Module):
     def __init__(self, in_channels: int, out_channels: int, kernel_size: int, num_blocks: int = 1) -> None:
         super().__init__()
         mid_channels = out_channels // 2
-        self.main_conv = _ConvBNAct(in_channels, mid_channels, 1)
-        self.short_conv = _ConvBNAct(in_channels, mid_channels, 1)
-        self.final_conv = _ConvBNAct(2 * mid_channels, out_channels, 1)
+        self.main_conv = nn.Sequential(*_conv_bn_act(in_channels, mid_channels, 1))
+        self.short_conv = nn.Sequential(*_conv_bn_act(in_channels, mid_channels, 1))
+        self.final_conv = nn.Sequential(*_conv_bn_act(2 * mid_channels, out_channels, 1))
         self.blocks = nn.Sequential(*[_Bottleneck(mid_channels, kernel_size) for _ in range(num_blocks)])
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -163,12 +142,12 @@ class CSPPAN(nn.Module):
         self, in_channels: list[int], out_channels: int, kernel_size: int = 5, num_csp_blocks: int = 1
     ) -> None:
         super().__init__()
-        self.conv_t = nn.ModuleList([_ConvBNAct(ch, out_channels, 1) for ch in in_channels])
+        self.conv_t = nn.ModuleList([nn.Sequential(*_conv_bn_act(ch, out_channels, 1)) for ch in in_channels])
         self.top_down_blocks = nn.ModuleList([
             _CSPLayer(2 * out_channels, out_channels, kernel_size, num_csp_blocks) for _ in range(len(in_channels) - 1)
         ])
         self.downsamples = nn.ModuleList([
-            _DPModule(out_channels, kernel_size, stride=2) for _ in range(len(in_channels) - 1)
+            _dp_module(out_channels, kernel_size, stride=2) for _ in range(len(in_channels) - 1)
         ])
         self.bottom_up_blocks = nn.ModuleList([
             _CSPLayer(2 * out_channels, out_channels, kernel_size, num_csp_blocks) for _ in range(len(in_channels) - 1)
