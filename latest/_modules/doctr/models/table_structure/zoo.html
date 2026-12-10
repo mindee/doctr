@@ -25,8 +25,8 @@
   </noscript>
   
   <!-- Loaded before other Sphinx assets -->
-  <link href="../../../../_static/styles/theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
-<link href="../../../../_static/styles/pydata-sphinx-theme.css?digest=75c7c72ae941e8b558d8" rel="stylesheet" />
+  <link href="../../../../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../../../../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
 
     <link rel="stylesheet" type="text/css" href="../../../../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/copybutton.css?v=76b2166b" />
@@ -34,10 +34,10 @@
     <link rel="stylesheet" type="text/css" href="../../../../_static/css/doctr.css?v=376da089" />
   
   <!-- So that users can add custom icons -->
-  <script defer src="../../../../_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
+  <script defer src="../../../../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
   <!-- Pre-loaded scripts that we'll load fully later -->
-  <link rel="preload" as="script" href="../../../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8" />
-<link rel="preload" as="script" href="../../../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8" />
+  <link rel="preload" as="script" href="../../../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../../../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
 
     <script src="../../../../_static/documentation_options.js?v=fe33b420"></script>
     <script src="../../../../_static/doctools.js?v=fd6eb6e6"></script>
@@ -64,7 +64,7 @@
             </script>
     <script>DOCUMENTATION_OPTIONS.pagename = '_modules/doctr/models/table_structure/zoo';</script>
     <script>
-        DOCUMENTATION_OPTIONS.theme_version = '0.24.0';
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = '_static/switcher.json';
         DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'latest';
         DOCUMENTATION_OPTIONS.show_version_warning_banner =
@@ -530,11 +530,12 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">table_structure</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..preprocessor</span><span class="w"> </span><span class="kn">import</span> <span class="n">PreProcessor</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.lynxtsr</span><span class="w"> </span><span class="kn">import</span> <span class="n">LynxTSR</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.predictor</span><span class="w"> </span><span class="kn">import</span> <span class="n">TablePredictor</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"table_predictor"</span><span class="p">]</span>
 
-<span class="n">ARCHS</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"tablecenternet"</span><span class="p">]</span>
+<span class="n">ARCHS</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"tablecenternet"</span><span class="p">,</span> <span class="s2">"lynxtsr"</span><span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_predictor</span><span class="p">(</span><span class="n">arch</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">pretrained</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span> <span class="n">assume_straight_pages</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TablePredictor</span><span class="p">:</span>
@@ -543,7 +544,7 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unknown architecture '</span><span class="si">{</span><span class="n">arch</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
         <span class="n">_model</span> <span class="o">=</span> <span class="n">table_structure</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="n">arch</span><span class="p">](</span><span class="n">pretrained</span><span class="o">=</span><span class="n">pretrained</span><span class="p">,</span> <span class="n">assume_straight_pages</span><span class="o">=</span><span class="n">assume_straight_pages</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">allowed_archs</span> <span class="o">=</span> <span class="p">[</span><span class="n">table_structure</span><span class="o">.</span><span class="n">TableCenterNet</span><span class="p">,</span> <span class="n">_CompiledModule</span><span class="p">]</span>
+        <span class="n">allowed_archs</span> <span class="o">=</span> <span class="p">[</span><span class="n">table_structure</span><span class="o">.</span><span class="n">TableCenterNet</span><span class="p">,</span> <span class="n">table_structure</span><span class="o">.</span><span class="n">LynxTSR</span><span class="p">,</span> <span class="n">_CompiledModule</span><span class="p">]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">arch</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">allowed_archs</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unknown architecture: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">arch</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
         <span class="n">_model</span> <span class="o">=</span> <span class="n">arch</span>
@@ -556,9 +557,13 @@
     <span class="n">kwargs</span><span class="p">[</span><span class="s2">"batch_size"</span><span class="p">]</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"batch_size"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
     <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"preserve_aspect_ratio"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
     <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"symmetric_pad"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">_model</span><span class="p">,</span> <span class="s2">"_orig_mod"</span><span class="p">,</span> <span class="n">_model</span><span class="p">),</span> <span class="n">LynxTSR</span><span class="p">):</span>
+        <span class="c1"># LynxTSR reads its table at the top left of the canvas, with its aspect ratio</span>
+        <span class="n">kwargs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">preserve_aspect_ratio</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">symmetric_pad</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">chunk_size</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"chunk_size"</span><span class="p">,</span> <span class="mi">32</span><span class="p">)</span>
+    <span class="n">pre_processor</span> <span class="o">=</span> <span class="n">PreProcessor</span><span class="p">(</span><span class="n">_model</span><span class="o">.</span><span class="n">cfg</span><span class="p">[</span><span class="s2">"input_shape"</span><span class="p">][</span><span class="mi">1</span><span class="p">:],</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
     <span class="n">predictor</span> <span class="o">=</span> <span class="n">TablePredictor</span><span class="p">(</span>
-        <span class="n">PreProcessor</span><span class="p">(</span><span class="n">_model</span><span class="o">.</span><span class="n">cfg</span><span class="p">[</span><span class="s2">"input_shape"</span><span class="p">][</span><span class="mi">1</span><span class="p">:],</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">),</span>
+        <span class="n">pre_processor</span><span class="p">,</span>
         <span class="n">_model</span><span class="p">,</span>
         <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">,</span>
     <span class="p">)</span>
@@ -590,7 +595,8 @@
 <span class="sd">        assume_straight_pages: if True, fit straight boxes to the detected cells</span>
 <span class="sd">        preserve_aspect_ratio: if True, pad the input document image to preserve the aspect ratio before</span>
 <span class="sd">            running the model on it</span>
-<span class="sd">        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right</span>
+<span class="sd">        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right (LynxTSR always</span>
+<span class="sd">            reads its table at the top left)</span>
 <span class="sd">        batch_size: number of samples the model processes in parallel</span>
 <span class="sd">        chunk_size: maximum number of table images decoded and processed at once (32 by default): longer inputs and</span>
 <span class="sd">            lazy page sources (cf. `DocumentFile.from_images(..., lazy=True)`) are processed chunk by chunk</span>
@@ -638,8 +644,8 @@
   </div>
   
   <!-- Scripts loaded after <body> so the DOM is not blocked -->
-  <script defer src="../../../../_static/scripts/bootstrap.js?digest=75c7c72ae941e8b558d8"></script>
-<script defer src="../../../../_static/scripts/pydata-sphinx-theme.js?digest=75c7c72ae941e8b558d8"></script>
+  <script defer src="../../../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../../../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
 
   <footer class="bd-footer">
 <div class="bd-footer__inner bd-page-width">
