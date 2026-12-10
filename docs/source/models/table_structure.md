@@ -12,13 +12,17 @@ Table structure models parse the image of a table into a machine-understandable 
 
 ## Benchmark
 
-| Architecture | Input shape | # params | Recall | Precision | F1 | Structure acc. | sec/it (batch 1) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `tablecenternet` | (1024, 1024, 3) | 7.1 M | 96.41 | 96.50 | 96.46 | 78.85 | 0.5 |
+| Architecture | Input shape | # params | Recall | Precision | F1 | Structure acc. | TEDS-S | sec/it (batch 1) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `tablecenternet` | (1024, 1024, 3) | 7.1 M | 96.53 | 96.61 | 96.57 | 78.80 | 94.95 | 1.35 |
+| `lynxtsr` | (488, 488, 3) | 11.8 M | 66.99 | 62.15 | 64.48 | 39.92 | 74.09 | 0.17 |
 
 The metrics are produced by `references/table/evaluate.py` with
 {class}`~doctr.utils.metrics.TableCellMetric`: cell detection **recall**, **precision** and **F1** (cells matched
-above an IoU of 0.5), and **structure accuracy**, the share of matched cells whose row and column spans are correct.
+above an IoU of 0.5), **structure accuracy**, the share of matched cells whose row and column spans are correct, and
+**TEDS-S**, the tree-edit-distance similarity of the table structures (reported when `lynxteds` is installed).
+Each model reads its tables as its predictor does: TableCenterNet centred on its canvas, LynxTSR at the top left of
+it (`--keep_ratio --symmetric_pad` and `--keep_ratio`).
 
 ## Usage
 
