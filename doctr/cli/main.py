@@ -270,6 +270,7 @@ def _build_predictor(args: argparse.Namespace) -> Any:
         "detect_font_style": args.detect_font_style,
         "detect_layout": detect_layout,
         "layout_arch": args.layout_arch,
+        "table_arch": args.table_arch,
         "ignore_regions": args.ignore_regions or None,
         "det_bs": args.det_bs,
         "reco_bs": args.reco_bs,
@@ -478,6 +479,12 @@ def _parse_args(argv=None):
         help="name of the recognition architecture or the model itself to use",
     )
     parser.add_argument("--layout_arch", type=str, default="lw_detr_s", help="name of the layout architecture to use")
+    parser.add_argument(
+        "--table_arch",
+        type=str,
+        default="tablecenternet",
+        help="name of the table structure architecture to use (with --detect_tables)",
+    )
     parser.add_argument(
         "--device",
         type=str,

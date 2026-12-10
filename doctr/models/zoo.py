@@ -35,6 +35,7 @@ def _predictor(
     layout_arch: Any = "lw_detr_s",
     ignore_regions: list[str] | None = None,
     detect_tables: bool = False,
+    table_arch: Any = "tablecenternet",
     detect_formulas: bool = False,
     confidence_aggregation: ConfidenceAggregation | None = None,
     **kwargs,
@@ -80,7 +81,7 @@ def _predictor(
     # Table structure - optional, applied on the cropped table regions found by the layout model
     table_pred = (
         table_predictor(
-            "tablecenternet",
+            table_arch,
             pretrained=pretrained,
             assume_straight_pages=assume_straight_pages,
             preserve_aspect_ratio=preserve_aspect_ratio,
@@ -137,6 +138,7 @@ def ocr_predictor(
     layout_arch: Any = "lw_detr_s",
     ignore_regions: list[str] | None = None,
     detect_tables: bool = False,
+    table_arch: Any = "tablecenternet",
     detect_formulas: bool = False,
     confidence_aggregation: ConfidenceAggregation | None = None,
     **kwargs: Any,
@@ -185,6 +187,8 @@ def ocr_predictor(
             structure model. Words falling inside a detected table are regrouped into a structured table
             (accessible via `page.tables`) and removed from the regular text output. This enables the layout
             model and slightly deteriorates the overall latency.
+        table_arch: name of the table structure architecture or the model itself to use (e.g. 'tablecenternet',
+            'lynxtsr'), with `detect_tables`
         detect_formulas: if True, formula regions found by the layout model are masked out of the text detection,
             cropped and read as LaTeX by a formula recognition model (accessible via `page.formulas`, and exported as
             display math, e.g. `$$...$$` in Markdown). This enables the layout model and deteriorates the overall
@@ -216,6 +220,7 @@ def ocr_predictor(
         detect_layout=detect_layout,
         layout_arch=layout_arch,
         detect_tables=detect_tables,
+        table_arch=table_arch,
         detect_formulas=detect_formulas,
         ignore_regions=ignore_regions,
         confidence_aggregation=confidence_aggregation,
