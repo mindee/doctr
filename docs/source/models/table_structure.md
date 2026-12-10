@@ -27,6 +27,8 @@ from doctr.models import ocr_predictor, table_predictor
 
 # In the OCR pipeline: tables are located by the layout model, then parsed
 predictor = ocr_predictor(pretrained=True, detect_tables=True)
+# with another table structure model
+predictor = ocr_predictor(pretrained=True, detect_tables=True, table_arch="lynxtsr")
 
 # On its own, on images of tables
 tables = table_predictor("tablecenternet", pretrained=True)
