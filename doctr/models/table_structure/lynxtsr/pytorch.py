@@ -204,7 +204,10 @@ def _collapse(x: torch.Tensor) -> torch.Tensor:
 def _fit(profile: torch.Tensor, up: int) -> torch.Tensor:
     """Repeat a [B, C, A] profile `up` times along A and crop (or pad) it to the 244 positions"""
     if up > 1:
-        profile = torch.repeat_interleave(profile, up, 2)
+        # Position j reads j // up: the same values as `repeat_interleave` and a crop, which torch.compile (inductor,
+        # CPU) gets wrong inside the `torch.cat` of the profiles when `up` is 16 and the crop is not a multiple of 16
+        index = torch.arange(min(POSITIONS, profile.shape[2] * up), device=profile.device) // up
+        profile = profile.index_select(2, index)
     profile = profile[:, :, :POSITIONS]
     if profile.shape[2] < POSITIONS:
         profile = F.pad(profile, (0, POSITIONS - profile.shape[2]))
