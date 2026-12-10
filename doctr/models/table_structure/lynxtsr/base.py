@@ -178,7 +178,7 @@ def _text_lines(grey: np.ndarray) -> tuple[np.ndarray, float]:
     if len(a) == 1 and med > 24:
         med = 8.0
     # touching lines: split evenly
-    if int((b - a).max()) > 1.8 * med:  # ty: ignore[invalid-argument-type]
+    if int(np.max(b - a)) > 1.8 * med:
         cut = []
         for p, q in zip(a.tolist(), b.tolist()):
             n = max(1, int(round((q - p) / max(med, 4.0)))) if (q - p) > 1.8 * med else 1
@@ -228,7 +228,7 @@ def _into_empty_gaps(scores, cuts, occ, hgt, crop) -> list[int]:
     white = np.empty(width + 2, np.int8)
     white[0] = white[-1] = 0
     # one line may cross a gap: a spanning header
-    white[1:-1] = np.add.reduce(occ, axis=0, dtype=np.int32) <= 1  # ty: ignore[no-matching-overload]
+    white[1:-1] = occ.sum(axis=0, dtype=np.int32) <= 1
     st = np.flatnonzero(white[1:] != white[:-1]).tolist()  # starts and ends, in turn
     least = MOVE_WIDTH * hgt
     gaps = [(a, b) for a, b in zip(st[::2], st[1::2]) if a != 0 and b != width and b - a >= least]
