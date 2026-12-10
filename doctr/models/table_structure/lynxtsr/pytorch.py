@@ -30,8 +30,8 @@ default_cfgs: dict[str, dict[str, Any]] = {
         "mean": (0.406, 0.456, 0.485),
         "std": (0.225, 0.224, 0.229),
         # Other (even) input sizes: the splitter scores `size / 2` positions along each axis
-        "input_shape": (3, 488, 488),
-        "url": "https://github.com/sibisrinivasb/doctr/releases/download/lynxtsr-weights-0.2.0/lynxtsr-30e0b8c7.pt",
+        "input_shape": (3, 640, 640),
+        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/lynxtsr-8bedee5a.pt",
     },
 }
 
@@ -506,7 +506,7 @@ def _focal(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
 
 class LynxTSR(nn.Module):
     """LynxTSR, table structure recognition in one pass: a splitter predicts every row and column separator at once on a
-    canvas (the table at its top left, 488 x 488 for the released model), the cell grid they draw is read by a merger
+    canvas (the table at its top left, 640 x 640 for the pretrained model), the cell grid they draw is read by a merger
     that joins the cells that span, and a printer turns its scores into a legal grid
     (`<https://github.com/torvexlabs/lynxtsr>`_).
 
@@ -750,17 +750,17 @@ def _lynxtsr(
 
 def lynxtsr(pretrained: bool = False, **kwargs: Any) -> LynxTSR:
     """LynxTSR from `"LynxTSR: An 11.9M-Parameter Table Structure Recognizer That Holds Up Away From Its Training Data"
-    <https://github.com/torvexlabs/lynxtsr>`_, with a PP-LCNet x1.0 backbone, matching the released model.
+    <https://github.com/torvexlabs/lynxtsr>`_, with a PP-LCNet x1.0 backbone, as released by its authors.
 
     >>> import torch
     >>> from doctr.models import lynxtsr
     >>> model = lynxtsr(pretrained=False)
-    >>> out = model(torch.rand((1, 3, 488, 488), dtype=torch.float32), return_preds=True)
+    >>> out = model(torch.rand((1, 3, 640, 640), dtype=torch.float32), return_preds=True)
 
     Args:
         pretrained: boolean, True if model is pretrained
         **kwargs: keyword arguments of the LynxTSR architecture, e.g. `input_shape` (3, H, W) for another (even)
-            canvas than the 488 x 488 one of the released weights, which load at any canvas size
+            canvas than the 640 x 640 one of the pretrained weights, which load at any canvas size
 
     Returns:
         A LynxTSR model with a PP-LCNet x1.0 backbone

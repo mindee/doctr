@@ -16,7 +16,7 @@ from doctr.models.utils import _CompiledModule, export_model_to_onnx
     "arch_name, input_shape",
     [
         ["tablecenternet", (3, 1024, 1024)],
-        ["lynxtsr", (3, 488, 488)],
+        ["lynxtsr", (3, 640, 640)],
     ],
 )
 # Coverage tracing slows the (pure Python) dynamo export down ~3x: its code paths are covered by the other tests

@@ -20,13 +20,13 @@ You can start your training in PyTorch:
 python references/table/train.py tablecenternet --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5
 ```
 
-The input size defaults to the architecture's own (1024 for TableCenterNet, 488 for LynxTSR, which also reads its table at the top left of the canvas). To fine-tune LynxTSR from its pretrained weights:
+The input size defaults to the architecture's own (1024 for TableCenterNet, 640 for LynxTSR, which also reads its table at the top left of the canvas). To fine-tune LynxTSR from its pretrained weights:
 
 ```shell
 python references/table/train.py lynxtsr --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5 --pretrained
 ```
 
-LynxTSR also trains on another (even) canvas size, e.g. `--input_size 640` for dense tables: its pretrained weights load at any size and are fine-tuned there, as they score best on their own 488 x 488 canvas. The size is saved with the model (`from_hub` rebuilds it with it); evaluate such a checkpoint with `--size`.
+LynxTSR also trains on another (even) canvas size, e.g. `--input_size 768` for dense tables: its pretrained weights load at any size and are fine-tuned there, as they score best on their own 640 x 640 canvas. The size is saved with the model (`from_hub` rebuilds it with it); evaluate such a checkpoint with `--size`.
 
 To try the pipeline end-to-end on a small toy dataset:
 

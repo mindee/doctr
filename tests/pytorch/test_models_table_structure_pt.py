@@ -96,9 +96,11 @@ def test_lynxtsr(assume_straight_pages):
     batch_size = 2
     model = table_structure.lynxtsr(pretrained=True, assume_straight_pages=assume_straight_pages).eval()
     assert isinstance(model, LynxTSR)
-    # Two canvases: a picture at the top left (a tall one and a wide one), black padding elsewhere
-    shapes = [(488, 325), (162, 488)]
-    canvases = torch.zeros((batch_size, 3, 488, 488))
+    # Two canvases (the default size of the model): a picture at the top left (a tall one and a wide one), black
+    # padding elsewhere
+    size = model.cfg["input_shape"][-1]
+    shapes = [(size, 2 * size // 3), (size // 3, size)]
+    canvases = torch.zeros((batch_size, 3, size, size))
     for idx, (h, w) in enumerate(shapes):
         canvases[idx, :, :h, :w] = torch.rand((3, h, w)).clamp(min=0.01)
     mean, std = (torch.tensor(model.cfg[key]).view(1, 3, 1, 1) for key in ("mean", "std"))
@@ -109,8 +111,8 @@ def test_lynxtsr(assume_straight_pages):
     with torch.no_grad():
         out = model(input_tensor, return_model_output=True, return_preds=True)
     assert set(out) == {"out_map", "preds"}
-    # The splitter's separator logits on the 244 row and column positions, and the column count logits
-    assert out["out_map"]["rows"].shape == out["out_map"]["cols"].shape == (batch_size, 244)
+    # The splitter's separator logits on its row and column positions (one every 2 pixels), and the column counts
+    assert out["out_map"]["rows"].shape == out["out_map"]["cols"].shape == (batch_size, size // 2)
     assert out["out_map"]["counts"].shape == (batch_size, 64)
     assert all(t.dtype == torch.float32 for t in out["out_map"].values())
     expected_shape = (4,) if assume_straight_pages else (4, 2)
@@ -123,7 +125,7 @@ def test_lynxtsr(assume_straight_pages):
         assert np.all(pred["polygons"] >= 0) and np.all(pred["scores"] >= 0) and np.all(pred["scores"] <= 1)
         # The cells stay within the picture, whose extent is read from the padding
         xy = pred["polygons"].reshape(-1, 2)
-        assert np.all(xy[:, 0] <= w / 488 + 1e-6) and np.all(xy[:, 1] <= h / 488 + 1e-6)
+        assert np.all(xy[:, 0] <= w / size + 1e-6) and np.all(xy[:, 1] <= h / size + 1e-6)
         # The cells tile the grid: every place belongs to exactly one cell
         n_rows, n_cols = pred["logical"][:, 3].max() + 1, pred["logical"][:, 1].max() + 1
         covered = np.zeros((n_rows, n_cols), dtype=np.int64)
@@ -149,7 +151,8 @@ def test_lynxtsr(assume_straight_pages):
     with torch.no_grad():
         exported = model(input_tensor)
     assert list(exported) == ["rows", "cols", "counts", "f0", "f1"]
-    assert exported["f0"].shape == (batch_size, 96, 122, 122) and exported["f1"].shape == (batch_size, 96, 61, 61)
+    assert exported["f0"].shape == (batch_size, 96, size // 4, size // 4)
+    assert exported["f1"].shape == (batch_size, 96, size // 8, size // 8)
     assert hasattr(model, "from_pretrained")
 
 
@@ -192,7 +195,7 @@ def test_lynxtsr_predictor_resize():
         "lynxtsr", pretrained=False, preserve_aspect_ratio=False, symmetric_pad=True
     )
     resize = predictor.pre_processor.resize
-    assert type(resize) is Resize and tuple(resize.size) == (488, 488)
+    assert type(resize) is Resize and tuple(resize.size) == tuple(predictor.model.cfg["input_shape"][1:])
     assert resize.preserve_aspect_ratio and not resize.symmetric_pad
     # The other architectures keep the caller's padding
     resize = table_structure.zoo.table_predictor("tablecenternet", pretrained=False).pre_processor.resize

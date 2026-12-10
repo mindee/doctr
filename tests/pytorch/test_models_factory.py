@@ -248,15 +248,15 @@ def test_from_hub_keeps_input_shape(task, arch, input_shape, kwargs, tmp_path, m
 
 def test_from_hub_lynxtsr(tmp_path, monkeypatch):
     # A LynxTSR trained on another canvas is rebuilt with it, and its predictor reads the table at the top left
-    model = models.table_structure.lynxtsr(pretrained=False, input_shape=(3, 640, 640)).eval()
+    model = models.table_structure.lynxtsr(pretrained=False, input_shape=(3, 512, 512)).eval()
     _save_model_and_config_for_hf_hub(model, save_dir=str(tmp_path), arch="lynxtsr", task="table_structure")
 
     monkeypatch.setattr(hub, "hf_hub_download", lambda repo_id, filename, **kwargs: str(tmp_path / filename))
     hub_model = from_hub("user/lynxtsr").eval()
     assert isinstance(hub_model, models.table_structure.LynxTSR)
-    assert tuple(hub_model.cfg["input_shape"]) == (3, 640, 640) and hub_model.canvas_size == (640, 640)
+    assert tuple(hub_model.cfg["input_shape"]) == (3, 512, 512) and hub_model.canvas_size == (512, 512)
     hub_state = hub_model.state_dict()
     assert all(torch.equal(v, hub_state[k]) for k, v in model.state_dict().items())
     predictor = models.table_predictor(hub_model)
-    assert tuple(predictor.pre_processor.resize.size) == (640, 640)
+    assert tuple(predictor.pre_processor.resize.size) == (512, 512)
     assert not predictor.pre_processor.resize.symmetric_pad
