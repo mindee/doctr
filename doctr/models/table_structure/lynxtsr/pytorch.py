@@ -10,7 +10,6 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-import cv2
 import numpy as np
 import torch
 from torch import nn
@@ -18,14 +17,11 @@ from torch.nn import functional as F
 from torchvision.models._utils import IntermediateLayerGetter
 from torchvision.ops import roi_align
 
-from doctr.transforms import Resize
-from doctr.utils import Sample
-
 from ...classification import pplcnet_x1_0
 from ...utils import conv_sequence_pt, load_pretrained_params
 from .base import MAX_CELLS, START, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, printer
 
-__all__ = ["LynxTSR", "LynxTSRResize", "lynxtsr"]
+__all__ = ["LynxTSR", "lynxtsr"]
 
 default_cfgs: dict[str, dict[str, Any]] = {
     "lynxtsr": {
@@ -471,36 +467,6 @@ def _focal(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
     return (-((1 - log_p.exp()) ** 2) * log_p).mean()
 
 
-class LynxTSRResize(Resize):
-    """LynxTSR's canvas, in place of `Resize` in the table predictor: the picture scaled to fit 488 x 488 with OpenCV's
-    bilinear resize (no antialiasing), placed at the top left, black elsewhere - the canvas LynxTSR was trained and
-    released with. On OmniDocBench's 665 tables, the antialiased `Resize` changes the structure LynxTSR reads on 128
-    tables (without antialiasing on 22), this canvas on none.
-
-    Args:
-        size: the side of the canvas
-    """
-
-    def __init__(self, size: int = CANVAS) -> None:
-        super().__init__((size, size), preserve_aspect_ratio=True, symmetric_pad=False)
-
-    def _canvas(self, img: torch.Tensor) -> torch.Tensor:
-        """(C, H, W) -> (C, size, size)"""
-        picture = np.ascontiguousarray(img.permute(1, 2, 0).cpu().numpy())
-        h, w = picture.shape[:2]
-        ratio = float(self.size[0]) / max(h, w)
-        # The training canvas's own rounding: the long side can come out one pixel short
-        nh, nw = max(1, int(h * ratio)), max(1, int(w * ratio))
-        canvas = np.zeros((*self.size, picture.shape[2]), picture.dtype)
-        canvas[:nh, :nw] = cv2.resize(picture, (nw, nh), interpolation=cv2.INTER_LINEAR).reshape(nh, nw, -1)
-        return torch.from_numpy(canvas).permute(2, 0, 1)
-
-    def forward(self, sample: Sample) -> Sample:
-        img = sample.image
-        out = torch.stack([self._canvas(i) for i in img]) if img.ndim == 4 else self._canvas(img)
-        return sample.replace(image=out.to(img.device))
-
-
 class LynxTSR(nn.Module):
     """LynxTSR, table structure recognition in one pass: a splitter predicts every row and column separator at once on a
     488 x 488 canvas (the table at its top left), the cell grid they draw is read by a merger that joins the cells that
@@ -513,8 +479,6 @@ class LynxTSR(nn.Module):
         cfg: the configuration dict of the model
     """
 
-    # The table predictor passes the pages' sizes (`page_shapes`): the table's bottom and right edges on the canvas
-    needs_page_shapes = True
     # The normalization the canvases are recovered with (buffers)
     _mean: torch.Tensor
     _std: torch.Tensor
@@ -560,10 +524,8 @@ class LynxTSR(nn.Module):
         return np.ascontiguousarray(pixels.flip(1).permute(0, 2, 3, 1).cpu().numpy())
 
     @staticmethod
-    def _extents(canvases: np.ndarray, page_shapes: list[tuple[int, int]] | None) -> list[tuple[float, float]]:
-        """The pictures' height and width on the canvas: exact from the page shapes, else where the padding starts"""
-        if page_shapes is not None:
-            return [(h * CANVAS / max(h, w), w * CANVAS / max(h, w)) for h, w in page_shapes]
+    def _extents(canvases: np.ndarray) -> list[tuple[float, float]]:
+        """The pictures' height and width on the canvas: where the padding starts"""
         extents = []
         for canvas in canvases:
             ink = canvas.any(-1)
@@ -576,11 +538,10 @@ class LynxTSR(nn.Module):
         self,
         x: torch.Tensor,
         maps: tuple[torch.Tensor, ...],
-        page_shapes: list[tuple[int, int]] | None,
     ) -> list[dict[str, Any]]:
         rows, cols, counts, f0, f1 = maps
         canvases = self._canvases(x)
-        extents = self._extents(canvases, page_shapes)
+        extents = self._extents(canvases)
         rows_, cols_, counts_ = (t.float().cpu().numpy() for t in (rows, cols, counts))
         preds = []
         for idx, (canvas, extent) in enumerate(zip(canvases, extents)):
@@ -604,10 +565,8 @@ class LynxTSR(nn.Module):
         target: list[dict[str, np.ndarray]] | None = None,
         return_model_output: bool = False,
         return_preds: bool = False,
-        page_shapes: list[tuple[int, int]] | None = None,
     ) -> dict[str, Any]:
-        """x: (B, 3, 488, 488) tables resized to fit the canvas at its top left and normalized; page_shapes: the
-        (height, width) of the original pictures, for the exact position of the table's bottom and right edges"""
+        """x: (B, 3, 488, 488) tables resized to fit the canvas at its top left and normalized"""
         maps = self._forward_maps(x)
         if self.exportable:
             return dict(zip(("rows", "cols", "counts", "f0", "f1"), maps))
@@ -619,10 +578,10 @@ class LynxTSR(nn.Module):
         if return_preds or target is None:
             # Disable for torch.compile compatibility (the cuts and the printer are numpy)
             @torch.compiler.disable
-            def _postprocess(x, maps, page_shapes):
-                return self._postprocess(x, maps, page_shapes)
+            def _postprocess(x, maps):
+                return self._postprocess(x, maps)
 
-            out["preds"] = _postprocess(x, maps, page_shapes)
+            out["preds"] = _postprocess(x, maps)
 
         if target is not None:
             # Disable for torch.compile compatibility (the targets and the merger's grids are built with numpy)
@@ -656,7 +615,7 @@ class LynxTSR(nn.Module):
         rows, cols, counts, f0, f1 = maps
         device = rows.device
         canvases = self._canvases(x)
-        extents = self._extents(canvases, None)
+        extents = self._extents(canvases)
         targets = [build_target(t, extent) for t, extent in zip(target, extents)]
 
         def stack(key: str) -> torch.Tensor:

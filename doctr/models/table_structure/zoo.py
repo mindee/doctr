@@ -9,7 +9,7 @@ from doctr.models.utils import _CompiledModule
 
 from .. import table_structure
 from ..preprocessor import PreProcessor
-from .lynxtsr import LynxTSR, LynxTSRResize
+from .lynxtsr import LynxTSR
 from .predictor import TablePredictor
 
 __all__ = ["table_predictor"]
@@ -36,11 +36,11 @@ def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = False,
     kwargs["batch_size"] = kwargs.get("batch_size", 2)
     kwargs.setdefault("preserve_aspect_ratio", True)
     kwargs.setdefault("symmetric_pad", True)
+    if isinstance(getattr(_model, "_orig_mod", _model), LynxTSR):
+        # LynxTSR reads its table at the top left of the canvas, with its aspect ratio
+        kwargs.update(preserve_aspect_ratio=True, symmetric_pad=False)
     chunk_size = kwargs.pop("chunk_size", 32)
     pre_processor = PreProcessor(_model.cfg["input_shape"][1:], **kwargs)
-    if isinstance(getattr(_model, "_orig_mod", _model), LynxTSR):
-        # LynxTSR reads its own canvas (OpenCV's resize, top left): docTR's antialiased resize changes its structure
-        pre_processor.resize = LynxTSRResize(_model.cfg["input_shape"][1])
     predictor = TablePredictor(
         pre_processor,
         _model,
@@ -72,8 +72,8 @@ def table_predictor(
         assume_straight_pages: if True, fit straight boxes to the detected cells
         preserve_aspect_ratio: if True, pad the input document image to preserve the aspect ratio before
             running the model on it
-        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right (LynxTSR always reads
-            its own canvas: the table at the top left, cf. `LynxTSRResize`)
+        symmetric_pad: if True, pad the image symmetrically instead of padding at the bottom-right (LynxTSR always
+            reads its table at the top left)
         batch_size: number of samples the model processes in parallel
         chunk_size: maximum number of table images decoded and processed at once (32 by default): longer inputs and
             lazy page sources (cf. `DocumentFile.from_images(..., lazy=True)`) are processed chunk by chunk

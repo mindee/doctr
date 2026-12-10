@@ -32,7 +32,7 @@ predictor = ocr_predictor(pretrained=True, detect_tables=True, table_arch="lynxt
 
 # On its own, on images of tables
 tables = table_predictor("tablecenternet", pretrained=True)
-# LynxTSR reads its own canvas: the table at the top left of a 488 x 488 image (cf. `LynxTSRResize`)
+# LynxTSR reads the table at the top left of a 488 x 488 canvas
 tables = table_predictor("lynxtsr", pretrained=True)
 ```
 

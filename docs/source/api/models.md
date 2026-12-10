@@ -94,8 +94,6 @@ directly. See the [model zoo](../models/index.md) for benchmarks.
 .. autofunction:: doctr.models.table_structure.tablecenternet
 
 .. autofunction:: doctr.models.table_structure.lynxtsr
-
-.. autoclass:: doctr.models.table_structure.LynxTSRResize
 ```
 
 ## Formula recognition
