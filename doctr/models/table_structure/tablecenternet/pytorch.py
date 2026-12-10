@@ -90,6 +90,10 @@ class IDAUp(nn.Module):
             upsample = getattr(self, "up_" + str(i - startp))
             project = getattr(self, "proj_" + str(i - startp))
             layers[i] = upsample(project(layers[i]))
+            # On an input size that is not a multiple of 32, the upsampled map can exceed the finer one by a pixel
+            # (the encoder rounds its sizes up): crop it to the finer map
+            if layers[i].shape[-2:] != layers[i - 1].shape[-2:]:
+                layers[i] = layers[i][..., : layers[i - 1].shape[-2], : layers[i - 1].shape[-1]]
             node = getattr(self, "node_" + str(i - startp))
             layers[i] = node(layers[i - 1] + layers[i])
 

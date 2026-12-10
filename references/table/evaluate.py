@@ -112,7 +112,9 @@ def main(args):
     pbar.write(f"Test set loaded in {time.time() - st:.4}s ({len(ds)} samples in {len(test_loader)} batches)")
 
     model = table_structure.__dict__[args.arch](
-        pretrained=not isinstance(args.resume, str), assume_straight_pages=not args.rotation
+        pretrained=not isinstance(args.resume, str),
+        assume_straight_pages=not args.rotation,
+        input_shape=(3, *input_shape),
     ).eval()
     batch_transforms = Normalize(mean=mean, std=std)
     if isinstance(args.resume, str):

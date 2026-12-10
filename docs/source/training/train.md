@@ -206,8 +206,8 @@ python references/table/train.py tablecenternet \
   --train_path path/to/train_set --val_path path/to/val_set --epochs 5
 ```
 
-The same script trains `lynxtsr` at its own input size (488); add `--pretrained` to fine-tune it from its released
-weights.
+The same script trains `lynxtsr` at its own input size (488) by default; add `--pretrained` to fine-tune it from its
+released weights, also on another canvas size (e.g. `--input_size 640`).
 
 [Full guide](https://github.com/mindee/doctr/tree/main/references/table#readme), including a toy dataset to try
 the pipeline end to end.

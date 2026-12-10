@@ -362,7 +362,7 @@ def test_lynxtsr_cells(assume_straight_pages):
     grid = np.array([[0, 0], [2, 0]])
     probs = np.full((2, 2), 0.75, dtype=np.float32)
     post = lynxtsr_base.LynxTSRPostProcessor(assume_straight_pages)
-    out = post.cells(grid, [0, 1], [0, 1], [0.0, 244.0, 488.0], [0.0, 122.0, 244.0], probs)
+    out = post.cells(grid, [0, 1], [0, 1], [0.0, 244.0, 488.0], [0.0, 122.0, 244.0], probs, (488, 488))
     # start_col, end_col, start_row, end_row
     assert out["logical"].tolist() == [[0, 0, 0, 1], [1, 1, 0, 0], [1, 1, 1, 1]]
     boxes = np.array([[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.25], [0.5, 0.25, 1, 0.5]], dtype=np.float32)
@@ -371,7 +371,7 @@ def test_lynxtsr_cells(assume_straight_pages):
     np.testing.assert_allclose(out["polygons"], boxes, atol=1e-6)
     assert out["scores"].tolist() == [0.75] * 3
     # A grid too large for the merger: every place is its own cell, with a score of 1
-    out = post.cells(np.zeros((1, 2), dtype=np.int64), [0], [0, 1], [0.0, 244.0, 488.0], [0.0, 488.0], None)
+    out = post.cells(np.zeros((1, 2), dtype=np.int64), [0], [0, 1], [0.0, 244.0, 488.0], [0.0, 488.0], None, (488, 488))
     assert out["scores"].tolist() == [1.0, 1.0] and len(out["polygons"]) == 2
 
 
@@ -389,7 +389,7 @@ def _lynxtsr_target(use_polygons):
 
 @pytest.mark.parametrize("use_polygons", [False, True])
 def test_lynxtsr_build_target(use_polygons):
-    t = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (488.0, 488.0))
+    t = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (488.0, 488.0), (488, 488))
     # The white between the rows spans positions 49-72, capped at 16 around the boundary (position 61)
     assert t["zones"] == [(53, 69)]
     assert t["background"].sum() == 244 - 16 and not t["background"][53:69].any()
@@ -397,15 +397,17 @@ def test_lynxtsr_build_target(use_polygons):
     assert np.flatnonzero(t["col_points"]).tolist() == [61, 109] and t["col_mask"].sum() == 244
     assert t["n_cols"] == 3 and len(t["rows"]) == 2 and len(t["cols"]) == 3
     # The picture's extent covers its cells even when the padding says less (an inverted page)
-    small = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (100.0, 100.0))
+    small = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (100.0, 100.0), (488, 488))
     assert small["extent"] == pytest.approx((195.2, 292.8)) and small["background"].sum() == 98 - 16
     # A table without cells has no zone and no point
-    empty = lynxtsr_base.build_target({"cells": np.zeros((0, 4)), "logic": np.zeros((0, 4))}, (488.0, 488.0))
+    empty = lynxtsr_base.build_target(
+        {"cells": np.zeros((0, 4)), "logic": np.zeros((0, 4))}, (488.0, 488.0), (488, 488)
+    )
     assert empty["zones"] == [] and not empty["col_points"].any() and empty["background"].sum() == 244
 
 
 def test_lynxtsr_merger_labels():
-    t = lynxtsr_base.build_target(_lynxtsr_target(False), (488.0, 488.0))
+    t = lynxtsr_base.build_target(_lynxtsr_target(False), (488.0, 488.0), (488, 488))
     start, left, up, cross = lynxtsr_base.START, lynxtsr_base.LEFT, lynxtsr_base.UP, lynxtsr_base.CROSS
     # The true grid: every cell starts, but the spanning one joins left
     codes, rows = lynxtsr_base.merger_labels([0.0, 122.0, 219.6, 488.0], [0.0, 122.0, 488.0], t)

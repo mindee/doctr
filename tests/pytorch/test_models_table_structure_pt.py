@@ -81,6 +81,16 @@ def test_table_models(arch_name, input_shape, train_mode, assume_straight_pages)
     assert hasattr(model, "from_pretrained")
 
 
+@pytest.mark.parametrize("input_shape", [(3, 512, 512), (3, 1000, 1000), (3, 900, 700)])
+def test_tablecenternet_input_shape(input_shape):
+    # Any input size, also one that is not a multiple of 32 (the decoder crops its upsampled maps)
+    model = table_structure.tablecenternet(pretrained=False, pretrained_backbone=False, input_shape=input_shape)
+    assert model.cfg["input_shape"] == input_shape
+    out = model(torch.rand((1, *input_shape)), [_grid_target()], return_model_output=True)
+    assert out["out_map"]["hm"].shape[-2:] == (input_shape[1] // 4, input_shape[2] // 4)
+    assert torch.isfinite(out["loss"])
+
+
 @pytest.mark.parametrize("assume_straight_pages", [True, False])
 def test_lynxtsr(assume_straight_pages):
     batch_size = 2
@@ -131,6 +141,7 @@ def test_lynxtsr(assume_straight_pages):
     assert out["loss"].ndim == 0 and torch.isfinite(out["loss"])
     out["loss"].backward()
     assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.splitter.parameters())
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.merger.parameters())
     assert set(model(input_tensor, target)) == {"loss"}
     model.eval()
     # The exportable model returns the splitter's maps and the two neck maps the merger reads
@@ -140,6 +151,39 @@ def test_lynxtsr(assume_straight_pages):
     assert list(exported) == ["rows", "cols", "counts", "f0", "f1"]
     assert exported["f0"].shape == (batch_size, 96, 122, 122) and exported["f1"].shape == (batch_size, 96, 61, 61)
     assert hasattr(model, "from_pretrained")
+
+
+@pytest.mark.parametrize("input_shape", [(3, 384, 384), (3, 512, 768), (3, 768, 512)])
+def test_lynxtsr_canvas_size(input_shape):
+    # The released weights load on another canvas: the splitter scores one position every 2 pixels along each axis
+    model = table_structure.lynxtsr(pretrained=True, input_shape=input_shape).eval()
+    assert model.cfg["input_shape"] == input_shape and model.canvas_size == input_shape[1:]
+    h, w = input_shape[1:]
+    # A picture at the top left of the canvas, covering 3 / 4 of each axis
+    canvases = torch.zeros((2, *input_shape))
+    canvases[:, :, : 3 * h // 4, : 3 * w // 4] = torch.rand((2, 3, 3 * h // 4, 3 * w // 4)).clamp(min=0.01)
+    mean, std = (torch.tensor(model.cfg[key]).view(1, 3, 1, 1) for key in ("mean", "std"))
+    input_tensor = (canvases - mean) / std
+    with torch.no_grad():
+        out = model(input_tensor, return_model_output=True, return_preds=True)
+    assert out["out_map"]["rows"].shape == (2, h // 2) and out["out_map"]["cols"].shape == (2, w // 2)
+    for pred in out["preds"]:
+        assert len(pred["polygons"]) > 0
+        # Relative to the canvas: the cells stay within the picture
+        assert np.all(pred["polygons"] >= 0) and np.all(pred["polygons"] <= 0.75 + 1e-6)
+    model.train()
+    out = model(input_tensor, [_grid_target(use_polygons=False), _grid_target(rows=3, cols=2, use_polygons=False)])
+    assert torch.isfinite(out["loss"])
+    out["loss"].backward()
+    # The predictor resizes to the canvas
+    predictor = table_structure.zoo.table_predictor(model.eval())
+    assert tuple(predictor.pre_processor.resize.size) == (h, w)
+
+
+@pytest.mark.parametrize("input_shape", [(3, 487, 488), (3, 32, 32), (488, 488)])
+def test_lynxtsr_invalid_canvas_size(input_shape):
+    with pytest.raises(ValueError, match="even canvas"):
+        table_structure.lynxtsr(pretrained=False, input_shape=input_shape)
 
 
 def test_lynxtsr_predictor_resize():

@@ -209,6 +209,7 @@ def test_font_style_own_families_from_hub(tmp_path, monkeypatch):
     [
         ["classification", "mobilenet_v3_small", (3, 48, 48), {}],
         ["classification", "vit_s", (3, 64, 64), {}],  # its positional embedding depends on the input size
+        ["classification", "pplcnet_x1_0", (3, 64, 64), {}],
         ["crop_orientation", "mobilenet_v3_small_crop_orientation", (3, 128, 128), {}],
         ["detection", "fast_tiny", (3, 512, 512), {"pretrained_backbone": False}],
         ["layout", "lw_detr_s", (3, 512, 512), {}],
@@ -243,3 +244,19 @@ def test_from_hub_keeps_input_shape(task, arch, input_shape, kwargs, tmp_path, m
             assert torch.allclose(model(inputs), hub_model(inputs))
     # The default input size of the architecture does not change
     assert tuple(module.__dict__[arch](pretrained=False, **kwargs).cfg["input_shape"]) != input_shape
+
+
+def test_from_hub_lynxtsr(tmp_path, monkeypatch):
+    # A LynxTSR trained on another canvas is rebuilt with it, and its predictor reads the table at the top left
+    model = models.table_structure.lynxtsr(pretrained=False, input_shape=(3, 640, 640)).eval()
+    _save_model_and_config_for_hf_hub(model, save_dir=str(tmp_path), arch="lynxtsr", task="table_structure")
+
+    monkeypatch.setattr(hub, "hf_hub_download", lambda repo_id, filename, **kwargs: str(tmp_path / filename))
+    hub_model = from_hub("user/lynxtsr").eval()
+    assert isinstance(hub_model, models.table_structure.LynxTSR)
+    assert tuple(hub_model.cfg["input_shape"]) == (3, 640, 640) and hub_model.canvas_size == (640, 640)
+    hub_state = hub_model.state_dict()
+    assert all(torch.equal(v, hub_state[k]) for k, v in model.state_dict().items())
+    predictor = models.table_predictor(hub_model)
+    assert tuple(predictor.pre_processor.resize.size) == (640, 640)
+    assert not predictor.pre_processor.resize.symmetric_pad

@@ -26,6 +26,8 @@ The input size defaults to the architecture's own (1024 for TableCenterNet, 488 
 python references/table/train.py lynxtsr --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5 --pretrained
 ```
 
+LynxTSR also trains on another (even) canvas size, e.g. `--input_size 640` for dense tables: its pretrained weights load at any size and are fine-tuned there, as they score best on their own 488 x 488 canvas. The size is saved with the model (`from_hub` rebuilds it with it); evaluate such a checkpoint with `--size`.
+
 To try the pipeline end-to-end on a small toy dataset:
 
 ```shell
@@ -89,9 +91,10 @@ You can evaluate a model (the pretrained one by default, or your own checkpoint 
 python references/table/evaluate.py tablecenternet path/to/your/dataset
 python references/table/evaluate.py tablecenternet path/to/your/dataset --resume path/to/your/checkpoint.pt
 python references/table/evaluate.py lynxtsr path/to/your/dataset --keep_ratio
+python references/table/evaluate.py lynxtsr path/to/your/dataset --keep_ratio --size 640 --resume path/to/your/checkpoint.pt
 ```
 
-The script reports the cell-detection recall, precision and F1, along with the structure accuracy (the share of cells whose logical coordinates are correctly predicted). Cells are matched to the ground truth above the IoU threshold set with `--iou_thresh` (default `0.5`).
+The script reports the cell-detection recall, precision and F1, along with the structure accuracy (the share of cells whose logical coordinates are correctly predicted) and, when `lynxteds` is installed, TEDS-S. Cells are matched to the ground truth above the IoU threshold set with `--iou_thresh` (default `0.5`).
 
 ## Latency benchmark
 
