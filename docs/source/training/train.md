@@ -242,7 +242,8 @@ python references/classification/train_font_style.py mobilenet_v3_small_font_sty
 ```
 
 The script reports the accuracy and macro F1 score of each attribute, and keeps the checkpoint with the best mean
-macro F1. [Full guide](https://github.com/mindee/doctr/tree/main/references/classification#readme).
+macro F1. The font families are those of your labels (sorted by name), so the model learns your own families.
+[Full guide](https://github.com/mindee/doctr/tree/main/references/classification#readme).
 
 ## Hardware
 
@@ -287,6 +288,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python references/detection/train.py db_resnet50 \
   versions and all the arguments.
 - **Tracking**: `--wb` logs to Weights & Biases and `--clearml` to ClearML.
 - **Evaluation**: each task folder has an `evaluate.py` script, and a `latency.py` script to benchmark speed.
-- **Sharing**: `--push-to-hub` publishes the final model on the [Hugging Face Hub](sharing_models.md).
+- **Sharing**: `--push-to-hub` publishes the final model on the [Hugging Face Hub](sharing_models.md), with a model
+  card for its task, under the Apache 2.0 license (`--hub-license cc-by-nc-nd-4.0` for non-commercial use only).
 
 Then [load your checkpoint](custom_models.md) into a predictor.

@@ -41,6 +41,10 @@ python references/classification/train_font_style.py mobilenet_v3_small_font_sty
 
 The checkpoint with the best mean macro F1 score of the attributes is kept, and the accuracy and macro F1 score of each attribute is reported after each epoch. `--class-weights` weights the classes of each attribute (or of the listed ones) by their inverse square root frequency (rare styles such as strikethrough or highlight): leave bold, italic and handwritten out, or the classifier calls ambiguous words bold or handwritten, whereas most words of a page are regular and printed, and `--label-smoothing` helps with the many near-identical font families. The augmentations leave the colors unchanged, as they are labels.
 
+The font families are those of the dataset: the families of the train and val labels, sorted by name, so the model learns your own families. The other attributes keep their classes. With `--pretrained`, the classification layer is initialized again when the families differ from those of the pretrained model (`doctr.datasets.FONT_FAMILIES`).
+
+The classes are saved in the run metadata (`<experiment name>.json`) next to the checkpoint, and in the model configuration with `--push-to-hub` (Hub task `font_style`, `--hub-license` to choose the license): `from_hub` restores the model with its families, ready for `font_style_predictor(model)`. A model initialized from an orientation classifier (e.g. `mobilenet_v3_small_crop_orientation --pretrained`, the same network) is shared as `mobilenet_v3_small_font_style`.
+
 ## Device and mixed precision
 
 Every training and evaluation script accepts `--device`: a CUDA index (`0`), `cuda:N`, `mps` (Apple Silicon GPU) or `cpu`. Without it the script picks CUDA if available, then MPS, then CPU. In distributed mode (`torchrun`) the argument is ignored and each process uses its own GPU.
@@ -88,7 +92,7 @@ Each path must lead to a folder with 1 subfolder and 1 file, or to a folder of s
 ```
 
 The JSON file must be a dictionary, where the keys are the image file names (word crops) and the value is a dictionary with the style attributes of the word:
-`bold` (`true` / `false`), `italic` (`true` / `false`), `underline` (`"none"`, `"single"` or `"double"`), `strikethrough` (`true` / `false`), `color` (the text color: `"black"`, `"gray"`, `"white"`, `"red"`, `"orange"`, `"brown"`, `"yellow"`, `"green"`, `"blue"` or `"purple"`), `highlight` (`null` or the marker color: `"yellow"`, `"green"`, `"pink"`, `"blue"` or `"orange"`), `category` (`"SANS_SERIF"`, `"SERIF"`, `"DISPLAY"`, `"HANDWRITING"`, `"MONOSPACE"` or `"UNKNOWN"`) and `family` (one of `doctr.datasets.FONT_FAMILIES`).
+`bold` (`true` / `false`), `italic` (`true` / `false`), `underline` (`"none"`, `"single"` or `"double"`), `strikethrough` (`true` / `false`), `color` (the text color: `"black"`, `"gray"`, `"white"`, `"red"`, `"orange"`, `"brown"`, `"yellow"`, `"green"`, `"blue"` or `"purple"`), `highlight` (`null` or the marker color: `"yellow"`, `"green"`, `"pink"`, `"blue"` or `"orange"`), `category` (`"SANS_SERIF"`, `"SERIF"`, `"DISPLAY"`, `"HANDWRITING"`, `"MONOSPACE"` or `"UNKNOWN"`) and `family` (the font family name: the classes of the model are the families of your labels).
 `handwritten` (`true` / `false`) is optional: without it, a word is handwritten when its category is `"HANDWRITING"`. Other entries (e.g. the text of the word) are ignored.
 
 labels.json

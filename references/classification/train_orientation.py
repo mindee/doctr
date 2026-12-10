@@ -32,6 +32,7 @@ else:
 from doctr import transforms as T
 from doctr.datasets import OrientationDataset
 from doctr.models import classification, login_to_hub, push_to_hf_hub
+from doctr.models.factory.hub import AVAILABLE_ARCHS
 from doctr.models.utils import export_model_to_onnx
 from doctr.utils import Sample
 from utils import (
@@ -246,6 +247,9 @@ def main(args):
         raise ValueError("--amp (automatic mixed precision) is only supported on CUDA devices")
 
     if args.push_to_hub:
+        # fail before the training: the orientation predictors only take MobileNetV3 models
+        if args.arch not in AVAILABLE_ARCHS[f"{args.type}_orientation"]:
+            raise ValueError(f"--push-to-hub: {args.arch} can't be shared as a {args.type} orientation classifier")
         login_to_hub()
 
     if not isinstance(args.workers, int):
@@ -495,7 +499,7 @@ def main(args):
         run.finish()
 
     if args.push_to_hub:
-        push_to_hf_hub(model, exp_name, task="classification", run_config=args)
+        push_to_hf_hub(model, exp_name, task=f"{args.type}_orientation", run_config=args, license=args.hub_license)
 
     if args.export_onnx:
         pbar.write("Exporting model to ONNX...")
@@ -539,6 +543,13 @@ def parse_args():
     parser.add_argument("--wb", dest="wb", action="store_true", help="Log to Weights & Biases")
     parser.add_argument("--clearml", dest="clearml", action="store_true", help="Log to ClearML")
     parser.add_argument("--push-to-hub", dest="push_to_hub", action="store_true", help="Push to Huggingface Hub")
+    parser.add_argument(
+        "--hub-license",
+        dest="hub_license",
+        default="apache-2.0",
+        choices=["apache-2.0", "cc-by-nc-nd-4.0"],
+        help="license of the model pushed to the Hub: open (Apache 2.0) or non-commercial without derivatives",
+    )
     parser.add_argument(
         "--pretrained",
         dest="pretrained",

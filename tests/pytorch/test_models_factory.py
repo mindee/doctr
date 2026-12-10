@@ -1,12 +1,16 @@
 import json
 import os
 import tempfile
+from argparse import Namespace
 
+import numpy as np
 import pytest
+import torch
 
 from doctr import models
-from doctr.datasets import VOCABS
+from doctr.datasets import FONT_STYLE_ATTRIBUTES, VOCABS
 from doctr.models.factory import _save_model_and_config_for_hf_hub, from_hub, hub, push_to_hf_hub
+from doctr.models.factory.hub import _model_card
 
 
 def test_push_to_hf_hub():
@@ -20,6 +24,63 @@ def test_push_to_hf_hub():
     with pytest.raises(ValueError):
         # arch not in available architectures for task
         push_to_hf_hub(model, model_name="test", task="detection", arch="crnn_mobilenet_v3_large")
+    with pytest.raises(ValueError):
+        # an explicit arch wins over the one of the run configuration
+        push_to_hf_hub(
+            model,
+            model_name="test",
+            task="classification",
+            run_config=Namespace(arch="resnet18"),
+            arch="crnn_mobilenet_v3_large",
+        )
+    with pytest.raises(ValueError):
+        # orientation classifiers are shared as their own task
+        push_to_hf_hub(model, model_name="test", task="classification", arch="mobilenet_v3_small_crop_orientation")
+    with pytest.raises(ValueError):
+        # the orientation predictors only take MobileNetV3 models
+        push_to_hf_hub(model, model_name="test", task="crop_orientation", arch="resnet18")
+    with pytest.raises(ValueError):
+        # unknown license
+        push_to_hf_hub(model, model_name="test", task="classification", arch="resnet18", license="mit")
+    with pytest.raises(ValueError):
+        # a font style model needs its classes grouped by style attribute
+        push_to_hf_hub(model, model_name="test", task="font_style", arch="resnet18")
+
+
+@pytest.mark.parametrize(
+    "task, arch, call",
+    [
+        ["classification", "resnet18", "model(inputs)"],
+        ["crop_orientation", "mobilenet_v3_small_crop_orientation", "crop_orientation_predictor(model)"],
+        ["page_orientation", "mobilenet_v3_small_page_orientation", "page_orientation_predictor(model)"],
+        ["page_orientation", "mobilenet_v3_large", "page_orientation_predictor(model)"],
+        ["font_style", "mobilenet_v3_small_font_style", "font_style_predictor(model)"],
+        ["detection", "db_mobilenet_v3_large", "detection_predictor(model)"],
+        ["recognition", "crnn_mobilenet_v3_small", "recognition_predictor(model)"],
+        ["layout", "lw_detr_s", "layout_predictor(model)"],
+        ["table_structure", "tablecenternet", "table_predictor(model)"],
+        ["formula", "formulanet", "formula_predictor(model)"],
+    ],
+)
+def test_model_card(task, arch, call):
+    module = models.__dict__.get(task, models.classification)
+    model = module.__dict__[arch](pretrained=False)
+    card = _model_card(model, "user/my-model", arch, task, run_config=Namespace(arch=arch, epochs=3))
+    metadata = card.split("---")[1]
+    assert "library_name: doctr" in metadata and "license: apache-2.0" in metadata
+    assert "pipeline_tag: " in metadata and f"- {arch.replace('_', '-')}" in metadata
+    assert f"## Task: {task}" in card and "## Model details" in card and "## Run configuration" in card
+    assert "Apache License 2.0" in card
+    # the usage is valid Python, loads the repository and plugs the model into its predictor
+    usage = card.split("```python\n")[1].split("```")[0]
+    compile(usage, "<model card>", "exec")
+    assert 'from_hub("user/my-model")' in usage and call in usage
+
+    card = _model_card(model, "user/my-model", arch, task, license="cc-by-nc-nd-4.0")
+    assert "license: cc-by-nc-nd-4.0" in card and "NonCommercial-NoDerivatives" in card
+    assert "## Run configuration" not in card
+    with pytest.raises(ValueError):
+        _model_card(model, "user/my-model", arch, task, license="mit")
 
 
 @pytest.mark.parametrize(
@@ -108,3 +169,36 @@ def test_from_hub_keeps_detection_class_names(tmp_path, monkeypatch):
             pretrained=False, pretrained_backbone=False, class_names=class_names
         )
         assert model.cfg["class_names"] == class_names
+
+
+def test_font_style_own_families_from_hub(tmp_path, monkeypatch):
+    # A font style model with your own families, initialized from the crop orientation network as the training
+    # script does, and shared as the font style architecture
+    families = ["Family A", "Family B", "Family C"]
+    classes = {**FONT_STYLE_ATTRIBUTES, "family": families}
+    model = models.classification.mobilenet_v3_small_crop_orientation(pretrained=False, classes=classes).eval()
+    model.cfg["input_shape"] = (3, 64, 256)
+    model.cfg["crop_margin"] = 0.15
+    _save_model_and_config_for_hf_hub(
+        model, save_dir=str(tmp_path), arch="mobilenet_v3_small_font_style", task="font_style"
+    )
+
+    monkeypatch.setattr(
+        "doctr.models.factory.hub.hf_hub_download", lambda repo_id, filename, **kwargs: str(tmp_path / filename)
+    )
+    hub_model = from_hub("user/font-style").eval()
+    assert isinstance(hub_model, type(model))
+    assert hub_model.cfg["classes"] == classes
+    assert hub_model.cfg["num_classes"] == sum(len(group) for group in classes.values())
+    assert hub_model.cfg["crop_margin"] == 0.15
+    inputs = torch.rand((1, 3, 64, 256))
+    with torch.no_grad():
+        assert torch.allclose(model(inputs), hub_model(inputs))
+
+    predictor = models.classification.font_style_predictor(hub_model)
+    assert predictor.margin == 0.15
+    style = predictor([np.full((32, 128, 3), 255, dtype=np.uint8)])[0]
+    assert style["family"]["value"] in families
+
+    card = _model_card(model, "user/font-style", "mobilenet_v3_small_font_style", "font_style")
+    assert "`family`: 3 classes (`Family A`, `Family B`, `Family C`)" in card
