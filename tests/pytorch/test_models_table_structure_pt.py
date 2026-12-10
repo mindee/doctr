@@ -118,9 +118,19 @@ def test_lynxtsr(assume_straight_pages):
     # Without the page shapes, the table's extent is read from the padding
     with torch.no_grad():
         assert len(model(input_tensor)["preds"]) == batch_size
-    # No training loss yet
-    with pytest.raises(NotImplementedError):
-        model(input_tensor, target=[{}, {}])
+    # Training: one loss for the splitter and the merger, whose gradient reaches the splitter
+    model.train()
+    target = [
+        _grid_target(use_polygons=not assume_straight_pages),
+        _grid_target(rows=3, cols=2, use_polygons=not assume_straight_pages),
+    ]
+    out = model(input_tensor, target, return_preds=True)
+    assert set(out) == {"preds", "loss"} and len(out["preds"]) == batch_size
+    assert out["loss"].ndim == 0 and torch.isfinite(out["loss"])
+    out["loss"].backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.splitter.parameters())
+    assert set(model(input_tensor, target)) == {"loss"}
+    model.eval()
     # The exportable model returns the splitter's maps and the two neck maps the merger reads
     model.exportable = True
     with torch.no_grad():

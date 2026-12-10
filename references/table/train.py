@@ -264,6 +264,10 @@ def main(args):
     # Temporary model to recover the configuration (mean/std)
     tmp_model = table_structure.__dict__[args.arch](pretrained=False, assume_straight_pages=not args.rotation)
     mean, std = tmp_model.cfg["mean"], tmp_model.cfg["std"]
+    if args.input_size is None:
+        args.input_size = tmp_model.cfg["input_shape"][-1]
+    # LynxTSR reads its table at the top left of the canvas
+    symmetric_pad = args.arch != "lynxtsr"
 
     # Validation data
     val_hash = None
@@ -271,7 +275,7 @@ def main(args):
     # Validation sample transforms (shared by both data sources)
     val_sample_transforms = T.SampleCompose(
         (
-            [T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=True)]
+            [T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad)]
             if not args.rotation or args.eval_straight
             else []
         )
@@ -279,7 +283,7 @@ def main(args):
             [
                 T.Resize(args.input_size, preserve_aspect_ratio=True),  # This does not pad
                 T.RandomApply(T.RandomRotate(90, expand=True), 0.5),
-                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=True),
+                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad),
             ]
             if args.rotation and not args.eval_straight
             else []
@@ -359,16 +363,20 @@ def main(args):
     sample_transforms = T.SampleCompose(
         (
             [
-                T.RandomResize(scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5, p=0.25),
-                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=True),
+                T.RandomResize(
+                    scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5 * symmetric_pad, p=0.25
+                ),
+                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad),
             ]
             if not args.rotation
             else [
-                T.RandomResize(scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5, p=0.25),
+                T.RandomResize(
+                    scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5 * symmetric_pad, p=0.25
+                ),
                 # Rotation augmentation
                 T.Resize(args.input_size, preserve_aspect_ratio=True),
                 T.RandomApply(T.RandomRotate(90, expand=True), 0.5),
-                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=True),
+                T.Resize((args.input_size, args.input_size), preserve_aspect_ratio=True, symmetric_pad=symmetric_pad),
             ]
         )
     )
@@ -625,7 +633,9 @@ def parse_args():
     parser.add_argument(
         "--save-interval-epoch", dest="save_interval_epoch", action="store_true", help="Save model every epoch"
     )
-    parser.add_argument("--input_size", type=int, default=1024, help="model input size, H = W")
+    parser.add_argument(
+        "--input_size", type=int, default=None, help="model input size, H = W (default: the model's input shape)"
+    )
     parser.add_argument("--lr", type=float, default=0.001, help="learning rate for the optimizer (Adam or AdamW)")
     parser.add_argument("--backbone-lr", type=float, default=0.001, help="learning rate for the backbone")
     parser.add_argument("--wd", "--weight-decay", default=1e-4, type=float, help="weight decay", dest="weight_decay")

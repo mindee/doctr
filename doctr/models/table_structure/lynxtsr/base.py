@@ -25,6 +25,8 @@ MOVE_POOR = 0.5  # a strip can lose its cut when at most this share of the lines
 MOVES = 3  # at most this many cuts move
 DRAWN_STEP = 16  # grey levels a line drawn on the page stands out by
 DRAWN_SHARE = 0.5  # and on at least this share of the picture's rows
+ZONE_CAP = 16  # a row zone holds at most this many positions, centred on its boundary
+MERGE_FRAC = 0.3  # a predicted row or column covering this share of two true ones is left out of the merger's loss
 
 # A grid is rows x columns of OTSL classes: a cell starts here, this place belongs to the cell on its left, to the cell
 # above, or to both (inside a cell that spans rows and columns)
@@ -427,6 +429,152 @@ def grid_cells(grid: np.ndarray) -> list[tuple[int, int, int, int]]:
     for r, c in zip(*np.nonzero(~taken)):
         out.append((int(r), int(c), int(r) + 1, int(c) + 1))
     return sorted(out)
+
+
+# ---- training targets ------------------------------------------------------------------------------------------------
+def _table_bands(
+    boxes: np.ndarray, logic: np.ndarray, nr: int, nc: int
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The true rows' (top, bottom) and columns' (left, right) on the canvas, from the cells that start and end in them;
+    a row or column that no cell starts or ends in takes the edge of its neighbour"""
+    tops, bottoms = [[] for _ in range(nr)], [[] for _ in range(nr)]
+    lefts, rights = [[] for _ in range(nc)], [[] for _ in range(nc)]
+    for (x0, y0, x1, y1), (c0, c1, r0, r1) in zip(boxes.tolist(), logic.tolist()):
+        tops[r0].append(y0)
+        bottoms[r1].append(y1)
+        lefts[c0].append(x0)
+        rights[c1].append(x1)
+    bands: list[list[tuple[float, float]]] = []
+    for lo, hi in ((tops, bottoms), (lefts, rights)):
+        arr: list[tuple[float | None, float | None]] = [
+            (min(a) if a else None, max(b) if b else None) for a, b in zip(lo, hi)
+        ]
+        filled: list[tuple[float, float]] = []
+        for i, (t, b) in enumerate(arr):
+            if t is None:
+                # The previous row's filled bottom, as the original fills them in order
+                t = filled[i - 1][1] if i > 0 else (b if b is not None else 0.0)
+            if b is None:
+                nxt = arr[i + 1][0] if i + 1 < len(arr) else None
+                b = nxt if nxt is not None else t
+            filled.append((t, b))
+        bands.append(filled)
+    return bands[0], bands[1]
+
+
+def build_target(target: dict[str, Any], extent: tuple[float, float]) -> dict[str, Any]:
+    """docTR's labels of one table -> the splitter's targets and what the merger's labels are built from
+
+    Each boundary between two rows is a zone: the positions strictly between the bottom of the upper row's cells and the
+    top of the lower row's, at most ZONE_CAP positions centred on the boundary and at least the one that holds it. The
+    positions of the picture outside every zone are the background. Each boundary between two columns is a point.
+
+    Args:
+        target: {"cells": (N, 4) boxes or (N, 4, 2) corners relative to the canvas, "logic": (N, 4) start_col, end_col,
+            start_row, end_row}
+        extent: the picture's height and width on the canvas, in pixels
+
+    Returns:
+        the row zones and background, the column points and mask, the picture's extent, the number of columns, the true
+        rows and columns on the canvas and the cell that holds each place of the true grid
+    """
+    cells = np.asarray(target["cells"], dtype=np.float32)
+    if cells.ndim == 3:
+        cells = np.concatenate([cells.min(axis=1), cells.max(axis=1)], axis=1)
+    boxes = cells.reshape(-1, 4) * CANVAS
+    logic = np.asarray(target["logic"], dtype=np.int64).reshape(-1, 4)
+    # The picture reaches at least as far as its cells (an inverted page has no black padding to read its edge from)
+    height = max(extent[0], float(boxes[:, 3].max()) if len(boxes) else 0.0)
+    width = max(extent[1], float(boxes[:, 2].max()) if len(boxes) else 0.0)
+    down = min(POS, int(max(1, int(height)) / BAND) + 1)
+    across = min(POS, int(max(1, int(width)) / BAND) + 1)
+    background, col_mask, col_points = np.zeros(POS, np.float32), np.zeros(POS, np.float32), np.zeros(POS, np.float32)
+    background[:down], col_mask[:across] = 1, 1
+    out: dict[str, Any] = {"zones": [], "background": background, "col_points": col_points, "col_mask": col_mask}
+    out["extent"] = (min(height, CANVAS), min(width, CANVAS))
+    out.update(n_cols=1, rows=[], cols=[], occupancy={})
+    if len(boxes) == 0:
+        return out
+    nr, nc = int(logic[:, 3].max()) + 1, int(logic[:, 1].max()) + 1
+    rows, cols = _table_bands(boxes, logic, nr, nc)
+    for k in range(nr - 1):
+        bottom, top = rows[k][1], rows[k + 1][0]
+        jb = int(((bottom + top) / 2 if top > bottom else bottom) / BAND)
+        j0, j1 = (int(bottom / BAND) + 1, int(top / BAND)) if top > bottom else (jb, jb + 1)
+        if j1 <= j0:
+            j0, j1 = jb, jb + 1
+        if j1 - j0 > ZONE_CAP:
+            j0, j1 = max(j0, jb - ZONE_CAP // 2), min(j1, jb + ZONE_CAP // 2)
+        j0, j1 = max(0, j0), min(POS, j1)
+        if j1 > j0:
+            out["zones"].append((j0, j1))
+            background[j0:j1] = 0
+    for k in range(nc - 1):
+        right, left = cols[k][1], cols[k + 1][0]
+        j = int(((right + left) / 2 if left > right else right) / BAND)
+        if 0 <= j < POS:
+            col_points[j] = 1
+    occupancy = {}
+    for idx, (c0, c1, r0, r1) in enumerate(logic.tolist()):
+        for r in range(r0, r1 + 1):
+            for c in range(c0, c1 + 1):
+                occupancy[(r, c)] = idx
+    out.update(n_cols=nc, rows=rows, cols=cols, occupancy=occupancy)
+    return out
+
+
+def _assign(edges: list[float], bands: list[tuple[float, float]], frac: float = MERGE_FRAC) -> list[tuple[int, bool]]:
+    """Each predicted band [edges[i], edges[i + 1]] -> the true band it overlaps most (else the nearest one), and
+    whether it covers `frac` of two true bands (a cut that is missing: no merge can fix it)"""
+    out = []
+    for p0, p1 in zip(edges[:-1], edges[1:]):
+        ph = max(p1 - p0, 1e-6)
+        ov = sorted(
+            ((max(0.0, min(p1, g1) - max(p0, g0)), g, max(g1 - g0, 1e-6)) for g, (g0, g1) in enumerate(bands)),
+            reverse=True,
+        )
+        if ov[0][0] > 0:
+            best = ov[0][1]
+        else:
+            best = min(range(len(bands)), key=lambda g: abs((bands[g][0] + bands[g][1]) / 2 - (p0 + p1) / 2))
+        under = len(ov) > 1 and ov[1][0] >= frac * ph and ov[1][0] >= frac * ov[1][2] and ov[0][0] >= frac * ph
+        out.append((best, under))
+    return out
+
+
+def merger_labels(xe: list[float], ye: list[float], target: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """The merger's labels on a predicted grid: each predicted cell takes the true cell at its place (its row and column
+    matched to the true ones); it starts a cell if that owner differs from both its left and upper neighbours', else it
+    joins left, up or both. A place whose row or column covers two true ones is left out (-1). A row joins the row above
+    (1) when every labelled cell of it joins up, does not (0) when none does, else is left out.
+
+    Args:
+        xe: the predicted column edges on the canvas
+        ye: the predicted row edges on the canvas
+        target: the table's targets (`build_target`)
+
+    Returns:
+        the cell codes (rows, cols) and the row labels (rows,)
+    """
+    nr, nc = len(ye) - 1, len(xe) - 1
+    codes, row_labels = np.full((nr, nc), -1, np.int64), np.full(nr, -1, np.int64)
+    if not target["occupancy"]:
+        return codes, row_labels
+    ra, ca = _assign(ye, target["rows"]), _assign(xe, target["cols"])
+    owner = np.array([[target["occupancy"].get((ra[i][0], ca[j][0]), -1) for j in range(nc)] for i in range(nr)])
+    for i in range(nr):
+        for j in range(nc):
+            up = i > 0 and owner[i, j] == owner[i - 1, j]
+            left = j > 0 and owner[i, j] == owner[i, j - 1]
+            codes[i, j] = CROSS if up and left else UP if up else LEFT if left else START
+            if ra[i][1] or ca[j][1] or owner[i, j] < 0:
+                codes[i, j] = -1
+    for i in range(1, nr):
+        known = codes[i] >= 0
+        if known.any():
+            up = np.isin(codes[i][known], (UP, CROSS))
+            row_labels[i] = 1 if up.all() else 0 if not up.any() else -1
+    return codes, row_labels
 
 
 class LynxTSRPostProcessor:

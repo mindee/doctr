@@ -23,7 +23,7 @@ from doctr.utils import Sample
 
 from ...classification import pplcnet_x1_0
 from ...utils import load_pretrained_params
-from .base import MAX_CELLS, START, LynxTSRPostProcessor, cell_boxes, printer
+from .base import MAX_CELLS, START, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, printer
 
 __all__ = ["LynxTSR", "LynxTSRResize", "lynxtsr"]
 
@@ -429,13 +429,15 @@ class _Merger(nn.Module):
             nn.LayerNorm(d_model), nn.Linear(d_model, d_model // 2), nn.GELU(), nn.Linear(d_model // 2, 1)
         )
 
-    def forward(self, f0: torch.Tensor, f1: torch.Tensor, boxes: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self, f0: torch.Tensor, f1: torch.Tensor, boxes: torch.Tensor, return_aux: bool = False
+    ) -> tuple[torch.Tensor, ...]:
         """One table: f0 (1, C, 122, 122) and f1 (1, C, 61, 61) the two finest neck levels, boxes (rows, cols, 4) the
         cells' (x0, y0, x1, y1) on the canvas
 
         Returns:
-            the cell logits (rows, cols, 4: start, joins left, joins up, joins both) and the row logits (rows,: the row
-            joins the one above entirely)
+            the cell logits (rows, cols, 4: start, joins left, joins up, joins both), the row logits (rows,: the row
+            joins the one above entirely) and, with `return_aux`, the auxiliary logits (rows, cols: a cell starts here)
         """
         nr, nc = boxes.shape[0], boxes.shape[1]
         rois = torch.cat([boxes.new_zeros(nr * nc, 1), boxes.reshape(-1, 4)], 1)
@@ -454,8 +456,40 @@ class _Merger(nn.Module):
         for row_layer, col_layer in zip(self.rows, self.cols):
             h = row_layer(h)
             h = col_layer(h.transpose(0, 1)).transpose(0, 1)
-        cell_logits = self.out(torch.cat([h, torch.sigmoid(self.aux(h))], -1))
+        aux_logits = self.aux(h)
+        cell_logits = self.out(torch.cat([h, torch.sigmoid(aux_logits)], -1))
+        if return_aux:
+            # The auxiliary head: does a cell start here (trained with the cell head)
+            return cell_logits, self.row(h.mean(1)).squeeze(-1), aux_logits.squeeze(-1)
         return cell_logits, self.row(h.mean(1)).squeeze(-1)
+
+
+def _focal_bce(logits: torch.Tensor, target: torch.Tensor, mask: torch.Tensor, pos_weight: float) -> torch.Tensor:
+    """Focal loss (gamma 2) on a position-weighted binary cross-entropy, averaged over the masked positions"""
+    bce = F.binary_cross_entropy_with_logits(
+        logits, target, pos_weight=torch.tensor(pos_weight, device=logits.device), reduction="none"
+    )
+    p = torch.sigmoid(logits)
+    pt = p * target + (1 - p) * (1 - target)
+    return ((1 - pt) ** 2 * bce * mask).sum() / mask.sum().clamp(min=1)
+
+
+def _focal_binary(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Binary focal loss (gamma 2) on the labelled entries (labels 0 / 1, -1 left out)"""
+    known = labels >= 0
+    if not bool(known.any()):
+        return logits.sum() * 0.0
+    target = labels[known].to(logits.dtype)
+    p = torch.sigmoid(logits[known])
+    pt = p * target + (1 - p) * (1 - target)
+    return ((1 - pt) ** 2 * F.binary_cross_entropy_with_logits(logits[known], target, reduction="none")).mean()
+
+
+def _focal(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Focal loss (gamma 2) on the labelled cells of a (rows, cols, 4) logit map (labels -1 left out)"""
+    known = labels >= 0
+    log_p = F.log_softmax(logits[known], -1).gather(1, labels[known][:, None]).squeeze(1)
+    return (-((1 - log_p.exp()) ** 2) * log_p).mean()
 
 
 class LynxTSRResize(Resize):
@@ -558,6 +592,7 @@ class LynxTSR(nn.Module):
             extents.append((float(rows[-1] + 1) if len(rows) else 1.0, float(cols[-1] + 1) if len(cols) else 1.0))
         return extents
 
+    @torch.no_grad()
     def _postprocess(
         self,
         x: torch.Tensor,
@@ -598,9 +633,6 @@ class LynxTSR(nn.Module):
         if self.exportable:
             return dict(zip(("rows", "cols", "counts", "f0", "f1"), maps))
 
-        if target is not None:
-            raise NotImplementedError("LynxTSR has no training loss in docTR yet")
-
         out: dict[str, Any] = {}
         if return_model_output:
             out["out_map"] = dict(zip(("rows", "cols", "counts"), maps[:3]))
@@ -613,7 +645,97 @@ class LynxTSR(nn.Module):
 
             out["preds"] = _postprocess(x, maps, page_shapes)
 
+        if target is not None:
+            # Disable for torch.compile compatibility (the targets and the merger's grids are built with numpy)
+            @torch.compiler.disable
+            def _compute_loss(x, maps, target):
+                return self.compute_loss(x, maps, target)
+
+            out["loss"] = _compute_loss(x, maps, target)
+
         return out
+
+    def compute_loss(
+        self, x: torch.Tensor, maps: tuple[torch.Tensor, ...], target: list[dict[str, np.ndarray]]
+    ) -> torch.Tensor:
+        """The losses of the LynxTSR paper. The splitter's rows: no firing on the background and exactly one firing in
+        each zone between two rows (SEMv3's loss, CTC over the zone); its columns: a focal loss on the column points and
+        the cross-entropy of the column count. The merger is trained on the splitter's predicted grids, its labels built
+        by matching them to the true table: a focal loss on the cells' codes, the cross-entropy of the auxiliary head (a
+        cell starts here) and a focal loss on the rows that join the row above. The merger reads the neck's maps without
+        passing its gradient back to them. The paper's wrap term needs the text lines inside each cell, which docTR's
+        labels do not hold: it is left out.
+
+        Args:
+            x: the normalized canvases (B, 3, 488, 488)
+            maps: the model's maps (`_forward_maps`)
+            target: per table, {"cells": (N, 4) boxes or (N, 4, 2) corners relative to the canvas, "logic": (N, 4)}
+
+        Returns:
+            the loss
+        """
+        rows, cols, counts, f0, f1 = maps
+        device = rows.device
+        canvases = self._canvases(x)
+        extents = self._extents(canvases, None)
+        targets = [build_target(t, extent) for t, extent in zip(target, extents)]
+
+        def stack(key: str) -> torch.Tensor:
+            return torch.from_numpy(np.stack([t[key] for t in targets])).to(device=device, dtype=rows.dtype)
+
+        # Splitter, rows: no firing on the background, exactly one firing in each zone
+        background = stack("background")
+        loss = (F.softplus(rows) * background).sum() / background.sum().clamp(min=1)
+        zones = [(b, j0, j1) for b, t in enumerate(targets) for j0, j1 in t["zones"]]
+        if zones:
+            length = max(j1 - j0 for _, j0, j1 in zones)
+            index = torch.tensor(
+                [[b * POSITIONS + min(j, j1 - 1) for j in range(j0, j0 + length)] for b, j0, j1 in zones], device=device
+            )
+            picked = rows.reshape(-1)[index]
+            # Two symbols per position: the blank (no separator) and the separator
+            log_probs = torch.stack([F.logsigmoid(-picked), F.logsigmoid(picked)], -1).transpose(0, 1).float()
+            n = len(zones)
+            ctc = F.ctc_loss(
+                log_probs,
+                torch.ones((n, 1), dtype=torch.long, device=device),
+                torch.tensor([j1 - j0 for _, j0, j1 in zones], device=device),
+                torch.ones(n, dtype=torch.long, device=device),
+                blank=0,
+                reduction="none",
+                zero_infinity=True,
+            )
+            loss = loss + ctc.mean()
+        # Splitter, columns: the column points and the column count
+        loss = loss + _focal_bce(cols, stack("col_points"), stack("col_mask"), pos_weight=10.0)
+        n_cols = torch.tensor([min(t["n_cols"], counts.shape[1] - 1) for t in targets], device=device)
+        loss = loss + 0.1 * F.cross_entropy(counts, n_cols)
+
+        # Merger, on the splitter's predicted grids
+        rows_, cols_, counts_ = (t.detach().float().cpu().numpy() for t in (rows, cols, counts))
+        merger_losses = []
+        for idx, (canvas, tgt) in enumerate(zip(canvases, targets)):
+            xe, ye = self.postprocessor.cuts(rows_[idx], cols_[idx], int(counts_[idx].argmax()), canvas, tgt["extent"])
+            if (len(ye) - 1) * (len(xe) - 1) > MAX_CELLS:
+                continue
+            codes, row_labels = merger_labels(xe, ye, tgt)
+            if not (codes >= 0).any():
+                continue
+            boxes = torch.from_numpy(cell_boxes(xe, ye)).to(device=f0.device, dtype=f0.dtype)
+            cell_logits, row_logits, aux_logits = self.merger(
+                f0[idx : idx + 1].detach(), f1[idx : idx + 1].detach(), boxes, return_aux=True
+            )
+            labels = torch.from_numpy(codes).to(device)
+            known = labels >= 0
+            starts = (labels[known] == START).to(aux_logits.dtype)
+            merger_losses.append(
+                _focal(cell_logits, labels)
+                + 0.5 * F.binary_cross_entropy_with_logits(aux_logits[known], starts)
+                + _focal_binary(row_logits, torch.from_numpy(row_labels).to(device))
+            )
+        if merger_losses:
+            loss = loss + torch.stack(merger_losses).mean()
+        return loss
 
 
 def _lynxtsr(
