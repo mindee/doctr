@@ -20,6 +20,12 @@ You can start your training in PyTorch:
 python references/table/train.py tablecenternet --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5
 ```
 
+The input size defaults to the architecture's own (1024 for TableCenterNet, 488 for LynxTSR, which also reads its table at the top left of the canvas). To fine-tune LynxTSR from its pretrained weights:
+
+```shell
+python references/table/train.py lynxtsr --train_path path/to/your/train_set --val_path path/to/your/val_set --epochs 5 --pretrained
+```
+
 To try the pipeline end-to-end on a small toy dataset:
 
 ```shell
@@ -82,6 +88,7 @@ You can evaluate a model (the pretrained one by default, or your own checkpoint 
 ```shell
 python references/table/evaluate.py tablecenternet path/to/your/dataset
 python references/table/evaluate.py tablecenternet path/to/your/dataset --resume path/to/your/checkpoint.pt
+python references/table/evaluate.py lynxtsr path/to/your/dataset --keep_ratio
 ```
 
 The script reports the cell-detection recall, precision and F1, along with the structure accuracy (the share of cells whose logical coordinates are correctly predicted). Cells are matched to the ground truth above the IoU threshold set with `--iou_thresh` (default `0.5`).

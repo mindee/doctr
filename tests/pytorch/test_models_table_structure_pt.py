@@ -2,9 +2,11 @@ import numpy as np
 import pytest
 import torch
 
+from doctr.io import read_img_as_numpy
 from doctr.models import table_structure
-from doctr.models.table_structure import TableCenterNet
+from doctr.models.table_structure import LynxTSR, TableCenterNet
 from doctr.models.table_structure.predictor import TablePredictor
+from doctr.transforms import Resize
 
 _HEADS = {"hm": 2, "reg": 2, "ct2cn": 8, "cn2ct": 8, "lc": 2, "sp": 2}
 
@@ -80,10 +82,85 @@ def test_table_models(arch_name, input_shape, train_mode, assume_straight_pages)
 
 
 @pytest.mark.parametrize("assume_straight_pages", [True, False])
+def test_lynxtsr(assume_straight_pages):
+    batch_size = 2
+    model = table_structure.lynxtsr(pretrained=True, assume_straight_pages=assume_straight_pages).eval()
+    assert isinstance(model, LynxTSR)
+    # Two canvases: a picture at the top left (a tall one and a wide one), black padding elsewhere
+    shapes = [(488, 325), (162, 488)]
+    canvases = torch.zeros((batch_size, 3, 488, 488))
+    for idx, (h, w) in enumerate(shapes):
+        canvases[idx, :, :h, :w] = torch.rand((3, h, w)).clamp(min=0.01)
+    mean, std = (torch.tensor(model.cfg[key]).view(1, 3, 1, 1) for key in ("mean", "std"))
+    input_tensor = (canvases - mean) / std
+    if torch.cuda.is_available():
+        model.cuda()
+        input_tensor = input_tensor.cuda()
+    with torch.no_grad():
+        out = model(input_tensor, return_model_output=True, return_preds=True)
+    assert set(out) == {"out_map", "preds"}
+    # The splitter's separator logits on the 244 row and column positions, and the column count logits
+    assert out["out_map"]["rows"].shape == out["out_map"]["cols"].shape == (batch_size, 244)
+    assert out["out_map"]["counts"].shape == (batch_size, 64)
+    assert all(t.dtype == torch.float32 for t in out["out_map"].values())
+    expected_shape = (4,) if assume_straight_pages else (4, 2)
+    assert len(out["preds"]) == batch_size
+    for pred, (h, w) in zip(out["preds"], shapes):
+        assert set(pred) == {"polygons", "scores", "logical"}
+        assert len(pred["polygons"]) == len(pred["scores"]) == len(pred["logical"]) > 0
+        assert pred["polygons"].shape[1:] == expected_shape
+        assert pred["logical"].shape[1] == 4
+        assert np.all(pred["polygons"] >= 0) and np.all(pred["scores"] >= 0) and np.all(pred["scores"] <= 1)
+        # The cells stay within the picture, whose extent is read from the padding
+        xy = pred["polygons"].reshape(-1, 2)
+        assert np.all(xy[:, 0] <= w / 488 + 1e-6) and np.all(xy[:, 1] <= h / 488 + 1e-6)
+        # The cells tile the grid: every place belongs to exactly one cell
+        n_rows, n_cols = pred["logical"][:, 3].max() + 1, pred["logical"][:, 1].max() + 1
+        covered = np.zeros((n_rows, n_cols), dtype=np.int64)
+        for start_col, end_col, start_row, end_row in pred["logical"]:
+            covered[start_row : end_row + 1, start_col : end_col + 1] += 1
+        assert np.all(covered == 1)
+    # Training: one loss for the splitter and the merger, whose gradient reaches the splitter
+    model.train()
+    target = [
+        _grid_target(use_polygons=not assume_straight_pages),
+        _grid_target(rows=3, cols=2, use_polygons=not assume_straight_pages),
+    ]
+    out = model(input_tensor, target, return_preds=True)
+    assert set(out) == {"preds", "loss"} and len(out["preds"]) == batch_size
+    assert out["loss"].ndim == 0 and torch.isfinite(out["loss"])
+    out["loss"].backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.splitter.parameters())
+    assert set(model(input_tensor, target)) == {"loss"}
+    model.eval()
+    # The exportable model returns the splitter's maps and the two neck maps the merger reads
+    model.exportable = True
+    with torch.no_grad():
+        exported = model(input_tensor)
+    assert list(exported) == ["rows", "cols", "counts", "f0", "f1"]
+    assert exported["f0"].shape == (batch_size, 96, 122, 122) and exported["f1"].shape == (batch_size, 96, 61, 61)
+    assert hasattr(model, "from_pretrained")
+
+
+def test_lynxtsr_predictor_resize():
+    # LynxTSR uses docTR's Resize with the table at the top left of the canvas, whatever padding the caller asks for
+    predictor = table_structure.zoo.table_predictor(
+        "lynxtsr", pretrained=False, preserve_aspect_ratio=False, symmetric_pad=True
+    )
+    resize = predictor.pre_processor.resize
+    assert type(resize) is Resize and tuple(resize.size) == (488, 488)
+    assert resize.preserve_aspect_ratio and not resize.symmetric_pad
+    # The other architectures keep the caller's padding
+    resize = table_structure.zoo.table_predictor("tablecenternet", pretrained=False).pre_processor.resize
+    assert resize.symmetric_pad
+
+
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
 @pytest.mark.parametrize(
     "arch_name",
     [
         "tablecenternet",
+        "lynxtsr",
     ],
 )
 @pytest.mark.parametrize("input_shape", [(512, 512), (768, 384), (300, 900)])  # square, portrait, landscape
@@ -123,8 +200,9 @@ def test_table_structure_zoo(arch_name, assume_straight_pages, input_shape, mock
             np.testing.assert_allclose(cell["geometry"], list_cell["geometry"], atol=1e-5)
 
 
-def test_table_predictor_regions(monkeypatch):
-    predictor = table_structure.zoo.table_predictor("tablecenternet", pretrained=False)
+@pytest.mark.parametrize("arch_name", ["tablecenternet", "lynxtsr"])
+def test_table_predictor_regions(arch_name, monkeypatch):
+    predictor = table_structure.zoo.table_predictor(arch_name, pretrained=False)
     crops = []
 
     def fake_forward(images, **kwargs):
@@ -170,3 +248,18 @@ def test_table_predictor_regions(monkeypatch):
     # Without words, the cells are empty
     tables = predictor.predict_regions([page], regions[:1])
     assert all(cell["words"] == [] for cell in tables[0][0]["cells"])
+
+
+def test_lynxtsr_predict_regions(mock_table_image):
+    # The page mode with the model itself: the table region is cropped, read, and the page's words go into its cells
+    predictor = table_structure.zoo.table_predictor("lynxtsr", pretrained=True)
+    assert not predictor.pre_processor.resize.symmetric_pad
+    page = read_img_as_numpy(mock_table_image)
+    regions = [{"class_names": ["Table"], "boxes": np.array([[0.02, 0.02, 0.98, 0.98]])}]
+    words = np.array([[0.1, 0.1, 0.2, 0.15], [0.6, 0.7, 0.7, 0.75]])
+    tables = predictor.predict_regions([page], regions, [words])
+    assert len(tables) == 1 and len(tables[0]) == 1
+    table = tables[0][0]
+    assert table["num_rows"] >= 1 and table["num_cols"] >= 1 and len(table["cells"]) > 0
+    assert all("words" in cell for cell in table["cells"])
+    assert sorted(w for cell in table["cells"] for w in cell["words"]) == [0, 1]

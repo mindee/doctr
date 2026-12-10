@@ -38,6 +38,7 @@ ARCHS: list[str] = [
     "vit_det_m",
     "starnet_s3",
     "hgnetv2_b4",
+    "pplcnet_x1_0",
 ]
 
 ORIENTATION_ARCHS: list[str] = ["mobilenet_v3_small_crop_orientation", "mobilenet_v3_small_page_orientation"]

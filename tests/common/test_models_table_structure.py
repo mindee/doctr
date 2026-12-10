@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from doctr.models.table_structure.lynxtsr import base as lynxtsr_base
 from doctr.models.table_structure.tablecenternet import TableCenterNetPostProcessor, _TableCenterNet
 from doctr.models.table_structure.tablecenternet.base import (
     _build_table_target,
@@ -313,3 +314,105 @@ def test_tablecenternet_build_target_rejects_invalid_cell_shape(cells):
             [{"cells": cells, "logic": np.zeros((len(cells), 4), dtype=np.int64)}],
             (64, 64),
         )
+
+
+def test_lynxtsr_row_cuts():
+    # One cut per run of positive scores, at the run's peak
+    assert lynxtsr_base.row_cuts(np.array([-1.0, 2.0, 3.0, -1.0, -1.0, 1.0, -2.0])) == [2, 5]
+    assert lynxtsr_base.row_cuts(np.full(10, -1.0)) == []
+
+
+def _text_picture():
+    """A white 60 x 200 picture with two columns of text lines (black bars) at x 20-60 and x 120-160"""
+    picture = np.full((60, 200, 3), 255, dtype=np.uint8)
+    for y in (10, 26, 42):
+        picture[y : y + 6, 20:60] = 0
+        picture[y : y + 6, 120:160] = 0
+    return picture
+
+
+def test_lynxtsr_column_cuts():
+    # Two separator peaks in the same white gap (x 60-120): the column rule keeps one, in the gap
+    scores = np.full(100, -1.0)
+    scores[40], scores[48] = 2.0, 1.5
+    text = lynxtsr_base.text_map(_text_picture())
+    cuts = lynxtsr_base.column_cuts(scores, 100, 3, text)
+    assert len(cuts) == 1 and 30 <= cuts[0] < 60
+    # A count of one column asks for no cut
+    assert lynxtsr_base.column_cuts(scores, 100, 1, text) == []
+
+
+def test_lynxtsr_printer():
+    start, left, unsure = [9.0, 0.0, 0.0, 0.0], [0.0, 9.0, 0.0, 0.0], [0.0, 1.2, 0.0, 0.0]
+    no_row = np.array([-9.0, -9.0])
+    # The second column surely joins the first on every row: it merges away
+    grid, rows, cols = lynxtsr_base.printer(np.array([[start, left], [start, left]], np.float32), no_row)
+    assert grid.tolist() == [[0], [0]] and (rows, cols) == ([0, 1], [0])
+    # Not surely enough (below the cell threshold): every place stays its own cell
+    grid, _, _ = lynxtsr_base.printer(np.array([[start, unsure], [start, unsure]], np.float32), no_row)
+    assert grid.tolist() == [[0, 0], [0, 0]]
+    # The row head joins the second row to the first
+    grid, rows, _ = lynxtsr_base.printer(np.array([[start, start], [start, start]], np.float32), np.array([-9.0, 9.0]))
+    assert grid.tolist() == [[0, 0]] and rows == [0]
+
+
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
+def test_lynxtsr_cells(assume_straight_pages):
+    # A 2 x 2 grid whose first column is one cell spanning both rows
+    grid = np.array([[0, 0], [2, 0]])
+    probs = np.full((2, 2), 0.75, dtype=np.float32)
+    post = lynxtsr_base.LynxTSRPostProcessor(assume_straight_pages)
+    out = post.cells(grid, [0, 1], [0, 1], [0.0, 244.0, 488.0], [0.0, 122.0, 244.0], probs)
+    # start_col, end_col, start_row, end_row
+    assert out["logical"].tolist() == [[0, 0, 0, 1], [1, 1, 0, 0], [1, 1, 1, 1]]
+    boxes = np.array([[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.25], [0.5, 0.25, 1, 0.5]], dtype=np.float32)
+    if not assume_straight_pages:
+        boxes = np.stack([boxes[:, [0, 1]], boxes[:, [2, 1]], boxes[:, [2, 3]], boxes[:, [0, 3]]], 1)
+    np.testing.assert_allclose(out["polygons"], boxes, atol=1e-6)
+    assert out["scores"].tolist() == [0.75] * 3
+    # A grid too large for the merger: every place is its own cell, with a score of 1
+    out = post.cells(np.zeros((1, 2), dtype=np.int64), [0], [0, 1], [0.0, 244.0, 488.0], [0.0, 488.0], None)
+    assert out["scores"].tolist() == [1.0, 1.0] and len(out["polygons"]) == 2
+
+
+def _lynxtsr_target(use_polygons):
+    """2 rows x 3 columns with white between them; the second row's last cell spans two columns"""
+    boxes = np.array(
+        [[0.1, 0.1, 0.2, 0.2], [0.3, 0.1, 0.4, 0.2], [0.5, 0.1, 0.6, 0.2], [0.1, 0.3, 0.2, 0.4], [0.3, 0.3, 0.6, 0.4]],
+        dtype=np.float32,
+    )
+    if use_polygons:
+        boxes = np.stack([boxes[:, [0, 1]], boxes[:, [2, 1]], boxes[:, [2, 3]], boxes[:, [0, 3]]], 1)
+    logic = np.array([[0, 0, 0, 0], [1, 1, 0, 0], [2, 2, 0, 0], [0, 0, 1, 1], [1, 2, 1, 1]])
+    return {"cells": boxes, "logic": logic}
+
+
+@pytest.mark.parametrize("use_polygons", [False, True])
+def test_lynxtsr_build_target(use_polygons):
+    t = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (488.0, 488.0))
+    # The white between the rows spans positions 49-72, capped at 16 around the boundary (position 61)
+    assert t["zones"] == [(53, 69)]
+    assert t["background"].sum() == 244 - 16 and not t["background"][53:69].any()
+    # One point between each pair of columns, in the middle of the white
+    assert np.flatnonzero(t["col_points"]).tolist() == [61, 109] and t["col_mask"].sum() == 244
+    assert t["n_cols"] == 3 and len(t["rows"]) == 2 and len(t["cols"]) == 3
+    # The picture's extent covers its cells even when the padding says less (an inverted page)
+    small = lynxtsr_base.build_target(_lynxtsr_target(use_polygons), (100.0, 100.0))
+    assert small["extent"] == pytest.approx((195.2, 292.8)) and small["background"].sum() == 98 - 16
+    # A table without cells has no zone and no point
+    empty = lynxtsr_base.build_target({"cells": np.zeros((0, 4)), "logic": np.zeros((0, 4))}, (488.0, 488.0))
+    assert empty["zones"] == [] and not empty["col_points"].any() and empty["background"].sum() == 244
+
+
+def test_lynxtsr_merger_labels():
+    t = lynxtsr_base.build_target(_lynxtsr_target(False), (488.0, 488.0))
+    start, left, up, cross = lynxtsr_base.START, lynxtsr_base.LEFT, lynxtsr_base.UP, lynxtsr_base.CROSS
+    # The true grid: every cell starts, but the spanning one joins left
+    codes, rows = lynxtsr_base.merger_labels([0.0, 122.0, 219.6, 488.0], [0.0, 122.0, 488.0], t)
+    assert codes.tolist() == [[start] * 3, [start, start, left]] and rows.tolist() == [-1, 0]
+    # A cut too many inside the second row: the extra row joins the row above
+    codes, rows = lynxtsr_base.merger_labels([0.0, 122.0, 219.6, 488.0], [0.0, 122.0, 170.0, 488.0], t)
+    assert codes[2].tolist() == [up, up, cross] and rows.tolist() == [-1, 0, 1]
+    # A missing cut: the first predicted row covers both true rows, and no merge can fix it
+    codes, _ = lynxtsr_base.merger_labels([0.0, 122.0, 219.6, 488.0], [40.0, 200.0, 488.0], t)
+    assert (codes[0] == -1).all() and (codes[1] >= 0).all()

@@ -10,7 +10,7 @@ This section lists them with their benchmarks, so you can pick the right trade-o
 | [Text detection](detection.md) | DBNet, LinkNet, FAST | `fast_base` | `ocr_predictor(det_arch=...)` |
 | [Text recognition](recognition.md) | CRNN, SAR, MASTER, ViTSTR, PARSeq, VIPTR | `crnn_vgg16_bn` | `ocr_predictor(reco_arch=...)` |
 | [Layout analysis](layout.md) | LW-DETR | `lw_detr_s` | `ocr_predictor(detect_layout=True, layout_arch=...)` |
-| [Table structure](table_structure.md) | TableCenterNet | `tablecenternet` | `ocr_predictor(detect_tables=True)` |
+| [Table structure](table_structure.md) | TableCenterNet, LynxTSR | `tablecenternet` | `ocr_predictor(detect_tables=True, table_arch=...)` |
 | [Formula recognition](formula.md) | FormulaNet | `formulanet` | `ocr_predictor(detect_formulas=True)` |
 | [Orientation](#orientation-classifiers) | MobileNetV3 | `mobilenet_v3_small_*_orientation` | `ocr_predictor(assume_straight_pages=False)` |
 

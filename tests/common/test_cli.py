@@ -85,6 +85,7 @@ def test_parse_args_defaults():
     assert args.det_arch == "fast_base"
     assert args.reco_arch == "crnn_vgg16_bn"
     assert args.layout_arch == "lw_detr_s"
+    assert args.table_arch == "tablecenternet"
     assert args.device == "auto"
     assert args.bin_thresh is None
     assert args.box_thresh is None
@@ -159,6 +160,8 @@ def test_parse_args_custom_values():
         "custom_reco",
         "--layout_arch",
         "lw_detr_m",
+        "--table_arch",
+        "lynxtsr",
         "--detect_orientation",
         "--detect_language",
         "--output",
@@ -168,6 +171,7 @@ def test_parse_args_custom_values():
     assert args.det_arch == "custom_det"
     assert args.reco_arch == "custom_reco"
     assert args.layout_arch == "lw_detr_m"
+    assert args.table_arch == "lynxtsr"
     assert args.detect_orientation is True
     assert args.detect_language is True
     assert args.output == "output.json"
@@ -428,6 +432,8 @@ def test_build_predictor_forwards_every_option(recorded_predictor):
         *LIGHT_ARCHS,
         "--layout_arch",
         "lw_detr_s",
+        "--table_arch",
+        "lynxtsr",
         "--no-assume_straight_pages",
         "--straighten_pages",
         "--no-preserve_aspect_ratio",
@@ -473,6 +479,7 @@ def test_build_predictor_forwards_every_option(recorded_predictor):
         "detect_font_style": True,
         "detect_layout": True,
         "layout_arch": "lw_detr_s",
+        "table_arch": "lynxtsr",
         "ignore_regions": None,
         "detect_tables": True,
         "detect_formulas": True,

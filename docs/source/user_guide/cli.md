@@ -78,6 +78,7 @@ Run `doctr-cli --help` for the full list with default values.
 | `--det_arch`    | `fast_base`       | Detection architecture                                                            |
 | `--reco_arch`   | `crnn_vgg16_bn`   | Recognition architecture                                                          |
 | `--layout_arch` | `lw_detr_s`       | Layout architecture                                                               |
+| `--table_arch`  | `tablecenternet`  | Table structure architecture (with `--detect_tables`), e.g. `lynxtsr`              |
 | `--device`      | `auto`            | `auto`, `cpu`, `cuda`, `cuda:1`, `mps`... (`auto` picks a GPU when available)       |
 
 ### Processing

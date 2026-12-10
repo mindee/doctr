@@ -92,6 +92,8 @@ directly. See the [model zoo](../models/index.md) for benchmarks.
    :members: predict_regions
 
 .. autofunction:: doctr.models.table_structure.tablecenternet
+
+.. autofunction:: doctr.models.table_structure.lynxtsr
 ```
 
 ## Formula recognition
@@ -165,6 +167,8 @@ Orientation and font style classifiers, and the backbones used by the detection 
 .. autofunction:: doctr.models.classification.starnet_s3
 
 .. autofunction:: doctr.models.classification.hgnetv2_b4
+
+.. autofunction:: doctr.models.classification.pplcnet_x1_0
 ```
 
 ## Hugging Face Hub

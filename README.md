@@ -242,6 +242,7 @@ Credits where it's due: this repository is implementing, among others, architect
 ### Table Structure Recognition
 
 - TableCenterNet: [A one-stage network for table structure recognition](https://arxiv.org/abs/2504.17522).
+- LynxTSR: [An 11.9M-Parameter Table Structure Recognizer That Holds Up Away From Its Training Data](https://github.com/torvexlabs/lynxtsr).
 
 ### Formula Recognition
 

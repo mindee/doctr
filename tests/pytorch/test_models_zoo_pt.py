@@ -27,6 +27,7 @@ from doctr.models.predictor import OCRPredictor
 from doctr.models.preprocessor import PreProcessor
 from doctr.models.recognition.predictor import RecognitionPredictor
 from doctr.models.recognition.zoo import recognition_predictor
+from doctr.models.table_structure import LynxTSR, TableCenterNet
 from doctr.models.table_structure.predictor import TablePredictor
 from doctr.models.table_structure.zoo import table_predictor
 
@@ -505,7 +506,15 @@ def test_ocrpredictor_tables_factory():
     # The factory exposes a single `detect_tables` flag, which also enables the layout model
     predictor = models.ocr_predictor("db_mobilenet_v3_large", "crnn_vgg16_bn", pretrained=False, detect_tables=True)
     assert isinstance(predictor.table_predictor, TablePredictor)
+    assert isinstance(predictor.table_predictor.model, TableCenterNet)
     assert isinstance(predictor.layout_predictor, LayoutPredictor)
+
+    # The table model is chosen by name, LynxTSR with its own canvas
+    predictor = models.ocr_predictor(
+        "db_mobilenet_v3_large", "crnn_vgg16_bn", pretrained=False, detect_tables=True, table_arch="lynxtsr"
+    )
+    assert isinstance(predictor.table_predictor.model, LynxTSR)
+    assert not predictor.table_predictor.pre_processor.resize.symmetric_pad
 
     # No tables by default
     predictor = models.ocr_predictor("db_mobilenet_v3_large", "crnn_vgg16_bn", pretrained=False)
