@@ -742,6 +742,16 @@ def test_table_html_export_spans():
     )
     # The dense grid of the other formats is unchanged
     assert merged.to_grid() == [["Item", "Revenue", ""], ["", "2023", "2024"], ["Widgets", "10", "12"]]
+    # AsciiDoc: span specifiers and the number of columns; the header row spans columns only
+    assert AsciiDocExporter().render_table(merged) == (
+        '[cols="3*",options="header"]\n|===\n|Item 2+|Revenue\n\n| |2023 |2024\n|Widgets |10 |12\n|==='
+    )
+    body = _table(
+        [("H1", 0, 0, 0, 0), ("H2", 0, 0, 1, 1), ("Group", 1, 2, 0, 0), ("a", 1, 1, 1, 1), ("b", 2, 2, 1, 1)], 3, 2
+    )
+    assert AsciiDocExporter().render_table(body) == (
+        '[cols="2*",options="header"]\n|===\n|H1 |H2\n\n.2+|Group |a\n|b\n|==='
+    )
 
     # A merge that would hide the text of another cell is not written: the dense layout is kept, no text is lost
     hiding = _table([("wide", 0, 0, 0, 1), ("inside", 0, 0, 1, 1), ("a", 1, 1, 0, 0), ("b", 1, 1, 1, 1)], 2, 2)

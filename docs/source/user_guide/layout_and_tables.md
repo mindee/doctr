@@ -98,7 +98,9 @@ Office chair	1	1,015.00	1,015.00
 :::{important}
 The words of a table are **removed from the regular `blocks`** of the page, so the same text is not returned
 twice. Read them through `page.tables`, or use an export: tables are rendered in place by `render()`, Markdown,
-AsciiDoc and HTML, and stored under the `tables` key of the JSON export.
+AsciiDoc and HTML, and stored under the `tables` key of the JSON export. HTML keeps the merged cells (`rowspan` /
+`colspan`) and AsciiDoc too (span specifiers such as `2+|`, column spans only in the header row); Markdown and
+`render()` write the dense grid, a merged cell's text at its top-left position.
 :::
 
 ### Load a table into pandas

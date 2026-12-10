@@ -1070,18 +1070,37 @@ class AsciiDocExporter(_PageTextExporter):
         return line
 
     def render_table(self, table: "Table", escape: bool = True) -> str:
-        """Render a table as an AsciiDoc table (first row used as header)"""
+        """Render a table as an AsciiDoc table (first row used as header). A cell spanning several rows / columns is
+        written with a span specifier (e.g. `2+|`, `.2+|`) when the positions it covers hold no other text; the cells
+        of the header row span columns only (a header cell cannot span into the body)."""
         grid = table.to_grid()
         if len(grid) == 0 or len(grid[0]) == 0:
             return ""
-
-        def _row(row: list[str]) -> str:
-            return " ".join(
-                "|" + (self.escape_text(value) if escape else value.replace("|", "\\|")).replace("\n", " ").strip()
+        grid = [
+            [
+                (self.escape_text(value) if escape else value.replace("|", "\\|")).replace("\n", " ").strip()
                 for value in row
-            )
+            ]
+            for row in grid
+        ]
+        spans = (
+            (cell.row_start, cell.col_start, cell.row_start if cell.row_start == 0 else cell.row_end, cell.col_end)
+            for cell in table.cells
+        )
+        merged, covered, dropped, _ = _table_merges(grid, spans)
 
-        return "\n".join(["|===", _row(grid[0]), "", *[_row(row) for row in grid[1:]], "|==="])
+        def _cell(value: str, position: tuple[int, int]) -> str:
+            row_span, col_span = merged.get(position, (1, 1))
+            spec = (str(col_span) if col_span > 1 else "") + (f".{row_span}" if row_span > 1 else "")
+            return f"{spec}+|{value}" if spec else f"|{value}"
+
+        rows = [
+            " ".join(_cell(value, (r, c)) for c, value in enumerate(row) if (r, c) not in covered)
+            for r, row in enumerate(grid)
+            if r not in dropped
+        ]
+        # The columns are given: a first row with merged cells has fewer cells than the table has columns
+        return "\n".join([f'[cols="{len(grid[0])}*",options="header"]', "|===", rows[0], "", *rows[1:], "|==="])
 
     def render_formula(self, formula: "Formula", escape: bool = True) -> str:
         """Render a formula as a `latexmath` passthrough block"""
@@ -1127,31 +1146,28 @@ class AsciiDocExporter(_PageTextExporter):
         return f"[{''.join('.' + role for role in roles)}]#{text}#" if roles else text
 
 
-def _spanned_table_html(
+def _table_merges(
     grid: list[list[str]],
     spans: Iterable[tuple[int, int, int, int]],
-    header: bool = True,
     dense: bool = True,
-) -> str:
-    """Render a grid of cell values as an HTML table, with `rowspan` / `colspan` for the merged cells.
+) -> tuple[dict[tuple[int, int], tuple[int, int]], set[tuple[int, int]], set[int], set[tuple[int, int]]]:
+    """The merged cells a table export writes, from the cells of a table.
 
     A merge is written when the positions it covers hold no other text and no other merged cell (with `dense=False`,
     no top-left of another cell either): the one whose top-left comes first (row-major) wins, and with the same
-    top-left, the one ending first. Rows entirely covered by merges from above are dropped (no `<tr></tr>`), and with
-    `dense=False`, so are the rows that no cell starts in or crosses.
+    top-left, the one ending first. Rows entirely covered by merges from above are dropped, and with `dense=False`, so
+    are the rows that no cell starts in or crosses.
 
     Args:
-        grid: `num_rows` lists of `num_cols` cell values, written as they are (escape them first if needed)
+        grid: `num_rows` lists of `num_cols` cell values
         spans: the cells, as `(row_start, col_start, row_end, col_end)`
-        header: write the first row with `<th>` (else every cell is a `<td>`)
         dense: write every position that no merge covers (the layout of the export); else only the positions where a
             cell starts, so that a missing cell is missing from the table
 
     Returns:
-        the `<table>` element, or an empty string for an empty grid
+        the (row span, column span) of each merged cell by its top-left position (row spans shrunk by the dropped
+        rows), the positions the merges cover, the dropped rows and the positions where a cell starts
     """
-    if len(grid) == 0 or len(grid[0]) == 0:
-        return ""
     num_rows, num_cols = len(grid), len(grid[0])
     ordered = sorted(spans)
     starts = {(r0, c0) for r0, c0, _, _ in ordered}
@@ -1176,7 +1192,7 @@ def _spanned_table_html(
         merged[(r0, c0)] = (r1 - r0 + 1, c1 - c0 + 1)
         covered |= others
 
-    # Drop the rows entirely covered by merges from above (no `<tr></tr>`), shrinking the row spans crossing them
+    # Drop the rows entirely covered by merges from above, shrinking the row spans crossing them
     dropped = {r for r in range(num_rows) if all((r, c) in covered for c in range(num_cols))}
     if not dense:
         # Also drop the rows that no cell starts in or crosses: a missing row is left out of the table
@@ -1188,6 +1204,31 @@ def _spanned_table_html(
             (r0, c0): (row_span - sum(r in dropped for r in range(r0, r0 + row_span)), col_span)
             for (r0, c0), (row_span, col_span) in merged.items()
         }
+    return merged, covered, dropped, starts
+
+
+def _spanned_table_html(
+    grid: list[list[str]],
+    spans: Iterable[tuple[int, int, int, int]],
+    header: bool = True,
+    dense: bool = True,
+) -> str:
+    """Render a grid of cell values as an HTML table, with `rowspan` / `colspan` for the merged cells (cf.
+    `_table_merges`): rows entirely covered by merges from above are dropped (no `<tr></tr>`).
+
+    Args:
+        grid: `num_rows` lists of `num_cols` cell values, written as they are (escape them first if needed)
+        spans: the cells, as `(row_start, col_start, row_end, col_end)`
+        header: write the first row with `<th>` (else every cell is a `<td>`)
+        dense: write every position that no merge covers (the layout of the export); else only the positions where a
+            cell starts, so that a missing cell is missing from the table
+
+    Returns:
+        the `<table>` element, or an empty string for an empty grid
+    """
+    if len(grid) == 0 or len(grid[0]) == 0:
+        return ""
+    merged, covered, dropped, starts = _table_merges(grid, spans, dense)
 
     def _cell(value: str, tag: str, position: tuple[int, int]) -> str:
         row_span, col_span = merged.get(position, (1, 1))
