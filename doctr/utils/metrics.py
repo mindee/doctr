@@ -143,6 +143,9 @@ def box_iou(boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
     iou_mat: np.ndarray = np.zeros((boxes_1.shape[0], boxes_2.shape[0]), dtype=np.float32)
 
     if boxes_1.shape[0] > 0 and boxes_2.shape[0] > 0:
+        # Compute the areas in floating point: integer boxes overflow their dtype (e.g. int16 beyond 181 px a side)
+        boxes_1 = boxes_1.astype(np.result_type(boxes_1.dtype, np.float32))
+        boxes_2 = boxes_2.astype(np.result_type(boxes_2.dtype, np.float32))
         l1, t1, r1, b1 = np.split(boxes_1, 4, axis=1)
         l2, t2, r2, b2 = np.split(boxes_2, 4, axis=1)
 
@@ -215,6 +218,8 @@ def nms(boxes: np.ndarray, thresh: float = 0.5) -> list[int]:
     Returns:
         A list of box indexes to keep
     """
+    # Compute the areas in floating point: integer boxes overflow their dtype (e.g. int16 beyond 181 px a side)
+    boxes = boxes.astype(np.result_type(boxes.dtype, np.float32))
     x1 = boxes[:, 0]
     y1 = boxes[:, 1]
     x2 = boxes[:, 2]

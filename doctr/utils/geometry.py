@@ -487,6 +487,8 @@ def estimate_page_angle(polys: np.ndarray) -> float:
     """Takes a batch of rotated previously ORIENTED polys (N, 4, 2) (rectified by the classifier) and return the
     estimated angle ccw in degrees
     """
+    # Differences of unsigned integer coordinates would wrap around
+    polys = polys.astype(np.result_type(polys.dtype, np.float32))
     # Compute mean left points and mean right point with respect to the reading direction (oriented polygon)
     xleft = polys[:, 0, 0] + polys[:, 3, 0]
     yleft = polys[:, 0, 1] + polys[:, 3, 1]
