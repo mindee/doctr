@@ -31,7 +31,7 @@ default_cfgs: dict[str, dict[str, Any]] = {
         "std": (0.225, 0.224, 0.229),
         # Other (even) input sizes: the splitter scores `size / 2` positions along each axis
         "input_shape": (3, 640, 640),
-        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/lynxtsr-8bedee5a.pt",
+        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/lynxtsr-4928c8dd.pt",
     },
 }
 
