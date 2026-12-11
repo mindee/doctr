@@ -294,6 +294,11 @@ def test_estimate_page_angle():
     # A degenerate polygon among valid ones must be ignored, not collapse the whole estimate to 0
     angle = geometry.estimate_page_angle(np.concatenate([rotated_polys, invalid_poly], axis=0))
     assert np.isclose(angle, 20)
+    # Unsigned integer coordinates must not wrap around when subtracted
+    abs_poly = np.array([[[100, 100], [200, 110], [200, 150], [100, 140]]])
+    expected = geometry.estimate_page_angle(abs_poly.astype(np.float64))
+    assert np.isclose(geometry.estimate_page_angle(abs_poly.astype(np.uint16)), expected)
+    assert np.isclose(expected, -np.degrees(np.arctan(0.1)))
 
 
 def test_extract_crops(mock_pdf):

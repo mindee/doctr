@@ -40,6 +40,8 @@ def test_text_match(gt, pred, raw, caseless, anyascii, unicase):
         [[[0, 0, 0, 0]], [[0, 0, 0.5, 0.5]], 0, 0],  # Degenerate box vs. regular box
         [np.zeros((0, 4)), [[0, 0, 0.5, 0.5]], 0, 0],  # Zero-sized inputs
         [[[0, 0, 0.5, 0.5]], np.zeros((0, 4)), 0, 0],  # Zero-sized inputs
+        [np.array([[0, 0, 300, 300]], np.int16), np.array([[0, 0, 300, 300]], np.int16), 1, 0],  # int16 area overflow
+        [np.array([[0, 0, 300, 300]], np.int16), np.array([[0, 0, 300, 150]], np.int16), 0.5, 0],  # int16 area overflow
     ],
 )
 def test_box_iou(box1, box2, iou, abs_tol):
@@ -413,6 +415,10 @@ def test_nms():
     ]
     to_keep = metrics.nms(np.asarray(boxes), thresh=0.2)
     assert to_keep == [0, 1, 2]
+
+    # Integer boxes whose area overflows their dtype are still suppressed
+    boxes = np.array([[0, 0, 300, 300, 9], [0, 0, 300, 290, 8]], dtype=np.int16)
+    assert metrics.nms(boxes, thresh=0.5) == [0]
 
 
 @pytest.mark.parametrize(
