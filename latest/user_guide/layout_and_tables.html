@@ -647,7 +647,9 @@ Office chair	1	1,015.00	1,015.00
 <p class="admonition-title">Important</p>
 <p>The words of a table are <strong>removed from the regular <code class="docutils literal notranslate"><span class="pre">blocks</span></code></strong> of the page, so the same text is not returned
 twice. Read them through <code class="docutils literal notranslate"><span class="pre">page.tables</span></code>, or use an export: tables are rendered in place by <code class="docutils literal notranslate"><span class="pre">render()</span></code>, Markdown,
-AsciiDoc and HTML, and stored under the <code class="docutils literal notranslate"><span class="pre">tables</span></code> key of the JSON export.</p>
+AsciiDoc and HTML, and stored under the <code class="docutils literal notranslate"><span class="pre">tables</span></code> key of the JSON export. HTML keeps the merged cells (<code class="docutils literal notranslate"><span class="pre">rowspan</span></code> /
+<code class="docutils literal notranslate"><span class="pre">colspan</span></code>) and AsciiDoc too (span specifiers such as <code class="docutils literal notranslate"><span class="pre">2+|</span></code>, column spans only in the header row); Markdown and
+<code class="docutils literal notranslate"><span class="pre">render()</span></code> write the dense grid, a merged cell’s text at its top-left position.</p>
 </div>
 <section id="load-a-table-into-pandas">
 <h3>Load a table into pandas<a class="headerlink" href="#load-a-table-into-pandas" title="Link to this heading">#</a></h3>
