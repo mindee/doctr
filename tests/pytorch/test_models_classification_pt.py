@@ -198,6 +198,27 @@ def test_page_orientation_model(mock_payslip):
         _ = classification.page_orientation_predictor(classification.textnet_tiny(pretrained=True))
 
 
+def test_font_style_own_families(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "doctr.models.classification.mobilenet.pytorch.load_pretrained_params",
+        lambda model, path, **kwargs: calls.append(kwargs.get("ignore_keys")),
+    )
+    # Your own font families, as many as ours under other names: the pretrained classification layer is left out
+    families = [f"family {idx}" for idx in range(len(FONT_STYLE_ATTRIBUTES["family"]))]
+    model = classification.mobilenet_v3_small_font_style(
+        pretrained=True, classes={**FONT_STYLE_ATTRIBUTES, "family": families}
+    )
+    assert model.cfg["classes"]["family"] == families
+    # fewer families
+    classification.mobilenet_v3_small_font_style(
+        pretrained=True, classes={**FONT_STYLE_ATTRIBUTES, "family": families[:3]}
+    )
+    # our families: the whole model is loaded
+    classification.mobilenet_v3_small_font_style(pretrained=True)
+    assert calls == [["classifier.3.weight", "classifier.3.bias"]] * 2 + [None]
+
+
 def test_font_style_model(mock_text_box, resized_batch):
     num_outputs = sum(len(classes) for classes in FONT_STYLE_ATTRIBUTES.values())
     model = classification.mobilenet_v3_small_font_style(pretrained=False).eval()

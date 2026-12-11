@@ -79,7 +79,7 @@ default_cfgs: dict[str, dict[str, Any]] = {
         # Margin the OCR predictor adds around the word boxes to crop them for the model (relative to their height):
         # straight boxes need ~0.1 to keep the underline of a word, the tighter rotated boxes ~0.2
         "crop_margin": 0.15,
-        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/font_style_mnv3s-9d4a1aca.pt",
+        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/font_style_mnv3s-9dc7a89a.pt",
     },
 }
 
@@ -132,9 +132,14 @@ def _mobilenet_v3(
 
     # Load pretrained parameters
     if pretrained:
-        # The number of classes is not the same as the number of classes in the pretrained model =>
-        # remove the last layer weights
-        _ignore_keys = ignore_keys if kwargs["num_classes"] != _num_classes(default_cfgs[arch]["classes"]) else None
+        # The number of classes is not the same as the number of classes in the pretrained model, or the grouped
+        # classes differ (e.g. your own font families, as many as ours) => remove the last layer weights
+        _ignore_keys = (
+            ignore_keys
+            if kwargs["num_classes"] != _num_classes(default_cfgs[arch]["classes"])
+            or (isinstance(_cfg["classes"], dict) and _cfg["classes"] != default_cfgs[arch]["classes"])
+            else None
+        )
         model.from_pretrained(default_cfgs[arch]["url"], ignore_keys=_ignore_keys)
 
     model.cfg = _cfg
@@ -308,10 +313,14 @@ def mobilenet_v3_small_font_style(pretrained: bool = False, **kwargs: Any) -> mo
     >>> model = mobilenet_v3_small_font_style(pretrained=False)
     >>> input_tensor = torch.rand((1, 3, 64, 256), dtype=torch.float32)
     >>> out = model(input_tensor)
+    >>> # Your own font families (the classification layer is initialized again)
+    >>> from doctr.datasets import FONT_STYLE_ATTRIBUTES
+    >>> model = mobilenet_v3_small_font_style(pretrained=True, classes={**FONT_STYLE_ATTRIBUTES, "family": ["A", "B"]})
 
     Args:
         pretrained: If True, returns a model pre-trained on our font style dataset
-        **kwargs: keyword arguments of the MobileNetV3 architecture
+        **kwargs: keyword arguments of the MobileNetV3 architecture (e.g. `classes`, the classes of each style
+            attribute)
 
     Returns:
         a torch.nn.Module

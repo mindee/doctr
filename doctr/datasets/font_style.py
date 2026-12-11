@@ -145,7 +145,6 @@ FONT_FAMILIES: list[str] = [
     "Hind Guntur",
     "Hind Madurai",
     "Hind Siliguri",
-    "Hind Vadodara",
     "Homemade Apple",
     "IBM Plex Mono",
     "IBM Plex Sans",
@@ -165,6 +164,7 @@ FONT_FAMILIES: list[str] = [
     "Jaini",
     "Jaldi",
     "Javanese Text",
+    "Jomolhari",
     "Jua",
     "Just Another Hand",
     "K2D",
@@ -237,6 +237,8 @@ FONT_FAMILIES: list[str] = [
     "Noto Sans Arabic",
     "Noto Sans Armenian",
     "Noto Sans Bengali",
+    "Noto Sans Canadian Aboriginal",
+    "Noto Sans Cherokee",
     "Noto Sans Devanagari",
     "Noto Sans Ethiopic",
     "Noto Sans Georgian",
@@ -251,16 +253,24 @@ FONT_FAMILIES: list[str] = [
     "Noto Sans Lao",
     "Noto Sans Lao Looped",
     "Noto Sans Malayalam",
+    "Noto Sans Meetei Mayek",
     "Noto Sans Mono",
     "Noto Sans Myanmar",
+    "Noto Sans NKo",
+    "Noto Sans Ol Chiki",
     "Noto Sans Oriya",
     "Noto Sans SC",
     "Noto Sans Sinhala",
     "Noto Sans Sundanese",
+    "Noto Sans Syriac",
+    "Noto Sans Syriac Eastern",
+    "Noto Sans Syriac Western",
     "Noto Sans Tamil",
     "Noto Sans Telugu",
+    "Noto Sans Thaana",
     "Noto Sans Thai",
     "Noto Sans Thai Looped",
+    "Noto Sans Tifinagh",
     "Noto Serif",
     "Noto Serif Armenian",
     "Noto Serif Bengali",
@@ -270,6 +280,7 @@ FONT_FAMILIES: list[str] = [
     "Noto Serif Gujarati",
     "Noto Serif Gurmukhi",
     "Noto Serif Hebrew",
+    "Noto Serif JP",
     "Noto Serif KR",
     "Noto Serif Kannada",
     "Noto Serif Khmer",
@@ -282,6 +293,7 @@ FONT_FAMILIES: list[str] = [
     "Noto Serif Tamil",
     "Noto Serif Telugu",
     "Noto Serif Thai",
+    "Noto Serif Tibetan",
     "Odor Mean Chey",
     "Ojuju",
     "Open Sans",
@@ -293,7 +305,6 @@ FONT_FAMILIES: list[str] = [
     "Palanquin Dark",
     "Patrick Hand",
     "Pattaya",
-    "Permanent Marker",
     "Phetsarath",
     "Platypi",
     "Playfair",
@@ -472,7 +483,8 @@ class FontStyleDataset(AbstractDataset):
             Other keys (e.g. "text") are ignored. Without a "handwritten" key, a word is handwritten when its font
             category is handwriting.
         attributes: the classes of each attribute, in the order of the model outputs (defaults to
-            `FONT_STYLE_ATTRIBUTES`)
+            `FONT_STYLE_ATTRIBUTES`), e.g. `{**FONT_STYLE_ATTRIBUTES, "family": your_families}` for your own font
+            families
         **kwargs: keyword arguments from `AbstractDataset`.
     """
 

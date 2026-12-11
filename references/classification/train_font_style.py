@@ -4,6 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import datetime
+import json
 import logging
 import multiprocessing as mp
 import os
@@ -25,6 +26,7 @@ else:
 from doctr import transforms as T
 from doctr.datasets import FONT_STYLE_ATTRIBUTES, FontStyleDataset
 from doctr.models import classification, login_to_hub, push_to_hf_hub
+from doctr.models.classification.zoo import FONT_STYLE_ARCHS, ORIENTATION_ARCHS
 from doctr.models.utils import export_model_to_onnx
 from doctr.utils import Sample
 from utils import (
@@ -39,7 +41,8 @@ from utils import (
     save_run_metadata,
 )
 
-# The classes of each style attribute, in the order of the model outputs
+# The classes of each style attribute, in the order of the model outputs (the font families are those of the
+# dataset, set in main())
 ATTRIBUTES = FONT_STYLE_ATTRIBUTES
 GROUP_SIZES = [len(classes) for classes in ATTRIBUTES.values()]
 INPUT_SIZE = (64, 256)
@@ -58,8 +61,9 @@ def _scaler():
     return torch.amp.GradScaler("cuda", enabled=AMP_DTYPE == torch.float16)
 
 
-def load_split(path: str, **kwargs) -> FontStyleDataset:
-    """Load a split: a folder holding `images/` and `labels.json`, or a folder of such folders (e.g. shards)"""
+def split_folders(path: str) -> list[Path]:
+    """The folders of a split: a folder holding `images/` and `labels.json`, or a folder of such folders (e.g.
+    shards)"""
     root = Path(path)
     folders = (
         [root]
@@ -68,14 +72,47 @@ def load_split(path: str, **kwargs) -> FontStyleDataset:
     )
     if len(folders) == 0:
         raise FileNotFoundError(f"no labels.json found in {path} nor in its subfolders")
+    return folders
+
+
+def load_split(path: str, **kwargs) -> FontStyleDataset:
+    """Load a split: a folder holding `images/` and `labels.json`, or a folder of such folders (e.g. shards)"""
     datasets = [
         FontStyleDataset(img_folder=str(folder / "images"), labels_path=str(folder / "labels.json"), **kwargs)
-        for folder in folders
+        for folder in split_folders(path)
     ]
     dataset = datasets[0]
     for other in datasets[1:]:
         dataset.merge_dataset(other)
     return dataset
+
+
+def load_families(split_paths: list[str]) -> list[str]:
+    """The font family classes of the dataset: the families of the labels of the given splits, sorted by name (the
+    model outputs follow this order)"""
+    families: list[set[str]] = []
+    for path in split_paths:
+        names: set[str] = set()
+        for folder in split_folders(path):
+            with open(folder / "labels.json", encoding="utf-8") as f:
+                names.update(label["family"] for label in json.load(f).values())
+        families.append(names)
+    missing = set.union(*families[1:]) - families[0] if len(families) > 1 else set()
+    if missing:
+        logging.warning(  # noqa: LOG015
+            f"{len(missing)} font families of the validation set are not in the training set: {sorted(missing)}"
+        )
+    return sorted(set.union(*families))
+
+
+def hub_arch(arch: str) -> str:
+    """The architecture name stored on the Hub: a model initialized from an orientation classifier (same network)
+    is saved as the font style architecture, so that `from_hub` rebuilds it as such"""
+    if arch in ORIENTATION_ARCHS:
+        candidate = arch.replace("_crop_orientation", "_font_style").replace("_page_orientation", "_font_style")
+        if candidate in FONT_STYLE_ARCHS:
+            return candidate
+    return arch
 
 
 def random_trim(sample: Sample, max_x: float = 0.04, max_y: float = 0.04) -> Sample:
@@ -281,8 +318,11 @@ def mean_f1(metrics: dict) -> float:
 
 
 def main(args):
-    global AMP_DTYPE
+    global AMP_DTYPE, ATTRIBUTES, GROUP_SIZES
     AMP_DTYPE = amp_dtype(args.amp_dtype)
+    # The font families of the dataset: the other attributes keep their classes
+    ATTRIBUTES = {**FONT_STYLE_ATTRIBUTES, "family": load_families([args.train_path, args.val_path])}
+    GROUP_SIZES = [len(classes) for classes in ATTRIBUTES.values()]
     slack_token = os.getenv("TQDM_SLACK_TOKEN")
     slack_channel = os.getenv("TQDM_SLACK_CHANNEL")
 
@@ -308,6 +348,7 @@ def main(args):
     st = time.time()
     val_set = load_split(
         args.val_path,
+        attributes=ATTRIBUTES,
         img_transforms=T.Resize(INPUT_SIZE, preserve_aspect_ratio=True, symmetric_pad=True),
     )
     val_loader = DataLoader(
@@ -319,6 +360,7 @@ def main(args):
         pin_memory=device.type == "cuda",
         collate_fn=val_set.collate_fn,
     )
+    pbar.write(f"{len(ATTRIBUTES['family'])} font families, {sum(GROUP_SIZES)} model outputs")
     pbar.write(f"Validation set loaded in {time.time() - st:.4}s ({len(val_set)} samples in {len(val_loader)} batches)")
 
     batch_transforms = Normalize(mean=(0.694, 0.695, 0.693), std=(0.299, 0.296, 0.301))
@@ -356,6 +398,7 @@ def main(args):
     # resolution and the compression vary, as for the words of real pages cropped by the OCR predictor.
     train_set = load_split(
         args.train_path,
+        attributes=ATTRIBUTES,
         img_transforms=Compose([
             random_trim,
             T.RandomPad(max_ratio=0.15, p=0.5),
@@ -560,7 +603,9 @@ def main(args):
         run.finish()
 
     if args.push_to_hub:
-        push_to_hf_hub(model, exp_name, task="classification", run_config=args)
+        push_to_hf_hub(
+            model, exp_name, task="font_style", run_config=args, arch=hub_arch(args.arch), license=args.hub_license
+        )
 
     if args.export_onnx:
         pbar.write("Exporting model to ONNX...")
@@ -629,6 +674,13 @@ def parse_args():
     parser.add_argument("--wb", dest="wb", action="store_true", help="Log to Weights & Biases")
     parser.add_argument("--clearml", dest="clearml", action="store_true", help="Log to ClearML")
     parser.add_argument("--push-to-hub", dest="push_to_hub", action="store_true", help="Push to Huggingface Hub")
+    parser.add_argument(
+        "--hub-license",
+        dest="hub_license",
+        default="apache-2.0",
+        choices=["apache-2.0", "cc-by-nc-nd-4.0"],
+        help="license of the model pushed to the Hub: open (Apache 2.0) or non-commercial without derivatives",
+    )
     parser.add_argument(
         "--pretrained",
         dest="pretrained",

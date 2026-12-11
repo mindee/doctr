@@ -166,14 +166,22 @@ The font style classifier is used with `detect_font_style=True`. Replace the def
 predictor:
 
 ```python
+import json
+
 from doctr.models import font_style_predictor, mobilenet_v3_small_font_style, ocr_predictor
 
-style_model = mobilenet_v3_small_font_style(pretrained=False)
+# The run metadata written next to the checkpoint holds the classes of each attribute (e.g. your own font families)
+with open("path/to/font_style.json", encoding="utf-8") as f:
+    classes = json.load(f)["classes"]
+style_model = mobilenet_v3_small_font_style(pretrained=False, classes=classes)
 style_model.from_pretrained("path/to/font_style.pt")
 
 predictor = ocr_predictor(pretrained=True, detect_font_style=True)
 predictor.font_style_predictor = font_style_predictor(style_model)
 ```
+
+A model shared on the Hub (`--push-to-hub`) restores its classes by itself:
+`font_style_predictor(from_hub("<user>/<repo>"))`.
 
 Any classification backbone works, as long as its `cfg["classes"]` maps each style attribute to its classes, in the
 order of the model outputs, and its `cfg["input_shape"]` is the input size it was trained with (both set by the

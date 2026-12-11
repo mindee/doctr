@@ -32,8 +32,11 @@ model = recognition.crnn_mobilenet_v3_large(pretrained=True)
 push_to_hf_hub(
     model,
     model_name="doctr-crnn-mobilenet-v3-large-french-v1",
-    task="recognition",  # classification, detection, recognition, layout, table_structure or formula
+    # classification, crop_orientation, page_orientation, font_style, detection, recognition, layout,
+    # table_structure or formula
+    task="recognition",
     arch="crnn_mobilenet_v3_large",
+    license="apache-2.0",  # or "cc-by-nc-nd-4.0"
 )
 ```
 
@@ -44,11 +47,33 @@ of the training:
 python references/recognition/train.py crnn_mobilenet_v3_large --name doctr-crnn-mobilenet-v3-large --push-to-hub
 ```
 
+Each repository gets a model card written for its task:
+
+- the metadata of the Hub (`library_name: doctr`, the license, the pipeline tag and tags for the task and the
+  architecture), so that the model is found under the [docTR models](https://huggingface.co/models?library=doctr);
+- a short description of the task;
+- the code to load the model and plug it into the OCR predictor, and to use it on its own with the task predictor
+  (e.g. `font_style_predictor` for a `font_style` model, `crop_orientation_predictor` for a crop orientation
+  classifier);
+- the model details: architecture, input shape, classes or vocabulary size;
+- the license and, with the training scripts, the run configuration.
+
+The orientation tasks (`crop_orientation`, `page_orientation`) take MobileNetV3 models only, as the orientation
+predictors do. A font style model (`font_style`) maps each style attribute to its classes in `model.cfg["classes"]`,
+e.g. your own font families: `from_hub` restores them.
+
+The license is the open [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) by default. Use
+`license="cc-by-nc-nd-4.0"` (`--hub-license cc-by-nc-nd-4.0` in the training scripts) to share a model for
+non-commercial use only, without modified versions
+([CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/)).
+
 ### Naming conventions
 
 | Task | Suggested name |
 | --- | --- |
 | Classification | `doctr-<architecture>-<vocab>` |
+| Crop / page orientation | `doctr-<architecture>-crop-orientation` / `doctr-<architecture>-page-orientation` |
+| Font style | `doctr-<architecture>-<families>` |
 | Detection | `doctr-<architecture>` |
 | Recognition | `doctr-<architecture>-<vocab>` |
 | Layout | `doctr-<architecture>` |
