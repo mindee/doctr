@@ -548,16 +548,316 @@
 <span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
 
 
+<span class="n">_MOBILENET_ARCHS</span> <span class="o">=</span> <span class="p">[</span><span class="n">arch</span> <span class="k">for</span> <span class="n">arch</span> <span class="ow">in</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span> <span class="k">if</span> <span class="n">arch</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"mobilenet_v3"</span><span class="p">)]</span>
+
 <span class="n">AVAILABLE_ARCHS</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"classification"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span>
-    <span class="o">+</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ORIENTATION_ARCHS</span>
-    <span class="o">+</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">FONT_STYLE_ARCHS</span><span class="p">,</span>
+    <span class="s2">"classification"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
+    <span class="c1"># the orientation predictors only take MobileNetV3 models (cf. references/classification/train_orientation.py)</span>
+    <span class="s2">"crop_orientation"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ORIENTATION_ARCHS</span> <span class="o">+</span> <span class="n">_MOBILENET_ARCHS</span><span class="p">,</span>
+    <span class="s2">"page_orientation"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ORIENTATION_ARCHS</span> <span class="o">+</span> <span class="n">_MOBILENET_ARCHS</span><span class="p">,</span>
+    <span class="c1"># any classification backbone, its outputs grouped by style attribute (cf. `cfg["classes"]`)</span>
+    <span class="s2">"font_style"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">FONT_STYLE_ARCHS</span> <span class="o">+</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
     <span class="s2">"detection"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">detection</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
     <span class="s2">"recognition"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">recognition</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
     <span class="s2">"layout"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">layout</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
     <span class="s2">"table_structure"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">table_structure</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
     <span class="s2">"formula"</span><span class="p">:</span> <span class="n">models</span><span class="o">.</span><span class="n">formula</span><span class="o">.</span><span class="n">zoo</span><span class="o">.</span><span class="n">ARCHS</span><span class="p">,</span>
 <span class="p">}</span>
+
+<span class="c1"># The licenses of a shared model: open by default, or non-commercial without derivatives</span>
+<span class="n">LICENSES</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"apache-2.0"</span><span class="p">:</span> <span class="s2">"[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)"</span><span class="p">,</span>
+    <span class="s2">"cc-by-nc-nd-4.0"</span><span class="p">:</span> <span class="s2">"[Creative Commons Attribution-NonCommercial-NoDerivatives 4.0]"</span>
+    <span class="s2">"(https://creativecommons.org/licenses/by-nc-nd/4.0/): no commercial use, no redistribution of modified versions"</span><span class="p">,</span>
+<span class="p">}</span>
+
+<span class="c1"># The model card of each task: Hub pipeline tag, extra tags, short description and usage ({repo_id} is filled in)</span>
+<span class="n">_TASK_CARDS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"classification"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-classification"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"image-classification"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Image classification: the class of each input image, in the order of `model.cfg['classes']`."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""import torch</span>
+<span class="s2">from doctr.models import from_hub</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">").eval()</span>
+
+<span class="s2"># Standalone: images resized to `model.cfg["input_shape"]` and normalized with `model.cfg["mean"]` / `["std"]`</span>
+<span class="s2">inputs = torch.rand((1, *model.cfg["input_shape"]))</span>
+<span class="s2">with torch.no_grad():</span>
+<span class="s2">    logits = model(inputs)</span>
+<span class="s2">print(model.cfg["classes"][logits.argmax(-1).item()])"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"crop_orientation"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-classification"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"image-classification"</span><span class="p">,</span> <span class="s2">"orientation-classification"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Crop orientation classification: the rotation of each word crop (0, -90, 180 or 90 degrees), "</span>
+        <span class="s2">"used by the OCR predictor to straighten the words of rotated documents."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import crop_orientation_predictor, from_hub, ocr_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, assume_straight_pages=False)</span>
+<span class="s2">predictor.crop_orientation_predictor = crop_orientation_predictor(model)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+
+<span class="s2"># Standalone: the class indices, angles and confidences of word crops</span>
+<span class="s2">classifier = crop_orientation_predictor(model)</span>
+<span class="s2">class_idxs, angles, confidences = classifier(DocumentFile.from_images(["&lt;path/to/word_crop.jpg&gt;"]))"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"page_orientation"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-classification"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"image-classification"</span><span class="p">,</span> <span class="s2">"orientation-classification"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Page orientation classification: the rotation of each page (0, -90, 180 or 90 degrees), used "</span>
+        <span class="s2">"by the OCR predictor to straighten the pages."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import from_hub, ocr_predictor, page_orientation_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, detect_orientation=True)</span>
+<span class="s2">predictor.page_orientation_predictor = page_orientation_predictor(model)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+
+<span class="s2"># Standalone: the class indices, angles and confidences of pages</span>
+<span class="s2">classifier = page_orientation_predictor(model)</span>
+<span class="s2">class_idxs, angles, confidences = classifier(DocumentFile.from_images(["&lt;path/to/page.jpg&gt;"]))"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"font_style"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-classification"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"image-classification"</span><span class="p">,</span> <span class="s2">"font-classification"</span><span class="p">,</span> <span class="s2">"font-style"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Font style classification of word crops: emphasis (bold, italic, underline, strikethrough), "</span>
+        <span class="s2">"text and highlight colors, handwriting, font category and closest font family, each with a confidence."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import font_style_predictor, from_hub, ocr_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor: the style of each word in `word.font_style`, marked up in the text exports</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, detect_font_style=True)</span>
+<span class="s2">predictor.font_style_predictor = font_style_predictor(model)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+<span class="s2">print(result.export_as_markdown())</span>
+
+<span class="s2"># Standalone: {{attribute: {{"value", "confidence"}}}} for each word crop</span>
+<span class="s2">classifier = font_style_predictor(model)</span>
+<span class="s2">styles = classifier(DocumentFile.from_images(["&lt;path/to/word_crop.jpg&gt;"]))</span>
+<span class="s2">print(styles[0]["bold"], styles[0]["family"])"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"detection"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"object-detection"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"text-detection"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Text detection: the boxes of the words of each page."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import detection_predictor, from_hub, ocr_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+<span class="s2">doc = DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;")</span>
+
+<span class="s2"># In the OCR predictor</span>
+<span class="s2">predictor = ocr_predictor(det_arch=model, reco_arch="crnn_vgg16_bn", pretrained=True)</span>
+<span class="s2">result = predictor(doc)</span>
+
+<span class="s2"># Standalone: the word boxes of each page</span>
+<span class="s2">detector = detection_predictor(model)</span>
+<span class="s2">out = detector(doc)"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"recognition"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-to-text"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"text-recognition"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Text recognition: the text of each word crop."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import from_hub, ocr_predictor, recognition_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor</span>
+<span class="s2">predictor = ocr_predictor(det_arch="fast_base", reco_arch=model, pretrained=True)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+
+<span class="s2"># Standalone: the (text, confidence) of each word crop</span>
+<span class="s2">recognizer = recognition_predictor(model)</span>
+<span class="s2">out = recognizer(DocumentFile.from_images(["&lt;path/to/word_crop.jpg&gt;"]))"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"layout"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"object-detection"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"layout-analysis"</span><span class="p">,</span> <span class="s2">"document-layout"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Layout analysis: the regions of each page (text, title, table, picture, ...), in the classes "</span>
+        <span class="s2">"of `model.cfg['class_names']`."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import from_hub, layout_predictor, ocr_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+<span class="s2">doc = DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;")</span>
+
+<span class="s2"># In the OCR predictor: the words grouped into the layout regions</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, detect_layout=True, layout_arch=model)</span>
+<span class="s2">result = predictor(doc)</span>
+
+<span class="s2"># Standalone: the layout regions of each page</span>
+<span class="s2">analyzer = layout_predictor(model)</span>
+<span class="s2">out = analyzer(doc)"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"table_structure"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"object-detection"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"table-structure-recognition"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Table structure recognition: the rows, columns and cells of each table image."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import from_hub, ocr_predictor, table_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor: the table regions found by the layout model are parsed into cells</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, detect_tables=True)</span>
+<span class="s2">predictor.table_predictor = table_predictor(model)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+
+<span class="s2"># Standalone: the structure of table images</span>
+<span class="s2">parser = table_predictor(model)</span>
+<span class="s2">out = parser(DocumentFile.from_images(["&lt;path/to/table.jpg&gt;"]))"""</span><span class="p">,</span>
+    <span class="p">},</span>
+    <span class="s2">"formula"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"pipeline_tag"</span><span class="p">:</span> <span class="s2">"image-to-text"</span><span class="p">,</span>
+        <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"formula-recognition"</span><span class="p">,</span> <span class="s2">"latex"</span><span class="p">],</span>
+        <span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Formula recognition: the LaTeX of each image of a mathematical formula."</span><span class="p">,</span>
+        <span class="s2">"usage"</span><span class="p">:</span> <span class="s2">"""from doctr.io import DocumentFile</span>
+<span class="s2">from doctr.models import formula_predictor, from_hub, ocr_predictor</span>
+
+<span class="s2">model = from_hub("</span><span class="si">{repo_id}</span><span class="s2">")</span>
+
+<span class="s2"># In the OCR predictor: the formula regions found by the layout model are turned into LaTeX</span>
+<span class="s2">predictor = ocr_predictor(pretrained=True, detect_formulas=True)</span>
+<span class="s2">predictor.formula_predictor = formula_predictor(model)</span>
+<span class="s2">result = predictor(DocumentFile.from_pdf("&lt;path/to/document.pdf&gt;"))</span>
+
+<span class="s2"># Standalone: the LaTeX of formula images</span>
+<span class="s2">recognizer = formula_predictor(model)</span>
+<span class="s2">out = recognizer(DocumentFile.from_images(["&lt;path/to/formula.jpg&gt;"]))"""</span><span class="p">,</span>
+    <span class="p">},</span>
+<span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_model_details</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">arch</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""The lines describing the architecture, input and classes of a model"""</span>
+    <span class="n">cfg</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"cfg"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"- Architecture: `</span><span class="si">{</span><span class="n">arch</span><span class="si">}</span><span class="s2">`"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"- Task: `</span><span class="si">{</span><span class="n">task</span><span class="si">}</span><span class="s2">`"</span><span class="p">]</span>
+    <span class="k">if</span> <span class="s2">"input_shape"</span> <span class="ow">in</span> <span class="n">cfg</span><span class="p">:</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"- Input shape: `</span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">cfg</span><span class="p">[</span><span class="s1">'input_shape'</span><span class="p">])</span><span class="si">}</span><span class="s2">`"</span><span class="p">)</span>
+    <span class="n">classes</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"classes"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">classes</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"- Classes of each attribute:"</span><span class="p">)</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"  - `</span><span class="si">{</span><span class="n">attribute</span><span class="si">}</span><span class="s2">`: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group</span><span class="p">)</span><span class="si">}</span><span class="s2"> classes"</span>
+            <span class="o">+</span> <span class="p">(</span><span class="sa">f</span><span class="s2">" (</span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s1">'`</span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s1">`'</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">group</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">group</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">12</span> <span class="k">else</span> <span class="s2">""</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">attribute</span><span class="p">,</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">classes</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+        <span class="p">)</span>
+    <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">classes</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"- Classes: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s1">'`</span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s1">`'</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">classes</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">20</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"- Classes: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"class_names"</span><span class="p">),</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"- Classes: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s1">'`</span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s1">`'</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">cfg</span><span class="p">[</span><span class="s1">'class_names'</span><span class="p">])</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"vocab"</span><span class="p">),</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"- Vocabulary: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">cfg</span><span class="p">[</span><span class="s1">'vocab'</span><span class="p">])</span><span class="si">}</span><span class="s2"> characters"</span><span class="p">)</span>
+    <span class="c1"># the long class lists (e.g. the font families), collapsed</span>
+    <span class="n">long_groups</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="p">{</span><span class="n">attribute</span><span class="p">:</span> <span class="n">group</span> <span class="k">for</span> <span class="n">attribute</span><span class="p">,</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">classes</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">group</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">12</span><span class="p">}</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">classes</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span>
+        <span class="k">else</span> <span class="p">{</span><span class="s2">"classes"</span><span class="p">:</span> <span class="n">classes</span><span class="p">}</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">classes</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">))</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">20</span>
+        <span class="k">else</span> <span class="p">{}</span>
+    <span class="p">)</span>
+    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">long_groups</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span>
+            <span class="s2">""</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"&lt;details&gt;&lt;summary&gt;The </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group</span><span class="p">)</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> classes&lt;/summary&gt;"</span><span class="p">,</span>
+            <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"`</span><span class="si">{</span><span class="n">c</span><span class="si">}</span><span class="s2">`"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">group</span><span class="p">),</span>
+            <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"&lt;/details&gt;"</span><span class="p">,</span>
+        <span class="p">])</span>
+    <span class="k">return</span> <span class="n">lines</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_model_card</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+    <span class="n">repo_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">arch</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">task</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">license</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"apache-2.0"</span><span class="p">,</span>
+    <span class="n">run_config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The README of a model shared on the Hub: metadata, task description, usage, details and license</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        model: the model to share</span>
+<span class="sd">        repo_id: the Hub repository of the model (e.g. "user/my-model")</span>
+<span class="sd">        arch: the architecture name</span>
+<span class="sd">        task: the task name</span>
+<span class="sd">        license: "apache-2.0" (open, default) or "cc-by-nc-nd-4.0" (non-commercial, no derivatives)</span>
+<span class="sd">        run_config: the arguments of the training run (`argparse.Namespace`), shown in the card if given</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        the model card in Markdown</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">license</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">LICENSES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"license must be one of </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">LICENSES</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">card</span> <span class="o">=</span> <span class="n">_TASK_CARDS</span><span class="p">[</span><span class="n">task</span><span class="p">]</span>
+    <span class="n">tags</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"doctr"</span><span class="p">,</span> <span class="s2">"ocr"</span><span class="p">,</span> <span class="s2">"pytorch"</span><span class="p">,</span> <span class="n">task</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">),</span> <span class="o">*</span><span class="n">card</span><span class="p">[</span><span class="s2">"tags"</span><span class="p">],</span> <span class="n">arch</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)]</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">([</span>
+        <span class="s2">"---"</span><span class="p">,</span>
+        <span class="s2">"library_name: doctr"</span><span class="p">,</span>
+        <span class="sa">f</span><span class="s2">"license: </span><span class="si">{</span><span class="n">license</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="sa">f</span><span class="s2">"pipeline_tag: </span><span class="si">{</span><span class="n">card</span><span class="p">[</span><span class="s1">'pipeline_tag'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="s2">"tags:"</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">(</span><span class="sa">f</span><span class="s2">"- </span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">tag</span> <span class="ow">in</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">tags</span><span class="p">)),</span>
+        <span class="s2">"---"</span><span class="p">,</span>
+    <span class="p">])</span>
+    <span class="n">details</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_model_details</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">arch</span><span class="p">,</span> <span class="n">task</span><span class="p">))</span>
+    <span class="n">readme</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"""</span><span class="si">{</span><span class="n">metadata</span><span class="si">}</span>
+
+<span class="s2">&lt;p align="center"&gt;</span>
+<span class="s2">&lt;img src="https://doctr-static.mindee.com/models?id=v0.3.1/Logo_doctr.gif&amp;src=0" width="60%"&gt;</span>
+<span class="s2">&lt;/p&gt;</span>
+
+<span class="s2">**Optical Character Recognition made seamless &amp; accessible to anyone, powered by PyTorch**</span>
+
+<span class="s2">https://github.com/mindee/doctr</span>
+
+<span class="s2">## Task: </span><span class="si">{</span><span class="n">task</span><span class="si">}</span>
+
+<span class="si">{</span><span class="n">card</span><span class="p">[</span><span class="s2">"description"</span><span class="p">]</span><span class="si">}</span>
+
+<span class="s2">## Usage</span>
+
+<span class="s2">```shell</span>
+<span class="s2">pip install python-doctr</span>
+<span class="s2">```</span>
+
+<span class="s2">```python</span>
+<span class="si">{</span><span class="n">card</span><span class="p">[</span><span class="s2">"usage"</span><span class="p">]</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">repo_id</span><span class="o">=</span><span class="n">repo_id</span><span class="p">)</span><span class="si">}</span>
+<span class="s2">```</span>
+
+<span class="s2">## Model details</span>
+
+<span class="si">{</span><span class="n">details</span><span class="si">}</span>
+
+<span class="s2">## License</span>
+
+<span class="si">{</span><span class="n">LICENSES</span><span class="p">[</span><span class="n">license</span><span class="p">]</span><span class="si">}</span>
+<span class="s2">"""</span>
+    <span class="k">if</span> <span class="n">run_config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">readme</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"""</span>
+<span class="s2">## Run configuration</span>
+
+<span class="s2">```json</span>
+<span class="si">{</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="nb">vars</span><span class="p">(</span><span class="n">run_config</span><span class="p">),</span><span class="w"> </span><span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span><span class="w"> </span><span class="n">default</span><span class="o">=</span><span class="nb">str</span><span class="p">)</span><span class="si">}</span>
+<span class="s2">```</span>
+<span class="s2">"""</span>
+    <span class="k">return</span> <span class="n">readme</span>
 
 
 <div class="viewcode-block" id="login_to_hub">
@@ -608,7 +908,9 @@
 
 <div class="viewcode-block" id="push_to_hf_hub">
 <a class="viewcode-back" href="../../../../api/models.html#doctr.models.factory.push_to_hf_hub">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">push_to_hf_hub</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">push_to_hf_hub</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">license</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"apache-2.0"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
 <span class="w">    </span><span class="sd">"""Save model and its configuration on HF hub</span>
 
 <span class="sd">    &gt;&gt;&gt; from doctr.models import login_to_hub, push_to_hf_hub</span>
@@ -620,80 +922,29 @@
 <span class="sd">    Args:</span>
 <span class="sd">        model: PyTorch model to be saved</span>
 <span class="sd">        model_name: name of the model which is also the repository name</span>
-<span class="sd">        task: task name</span>
-<span class="sd">        **kwargs: keyword arguments for push_to_hf_hub</span>
+<span class="sd">        task: task name (classification, crop_orientation, page_orientation, font_style, detection, recognition,</span>
+<span class="sd">            layout, table_structure, formula)</span>
+<span class="sd">        license: license of the model: "apache-2.0" (open, default) or "cc-by-nc-nd-4.0" (non-commercial, no</span>
+<span class="sd">            derivatives)</span>
+<span class="sd">        **kwargs: keyword arguments for push_to_hf_hub: `run_config` (the arguments of the training run, shown in</span>
+<span class="sd">            the model card) and / or `arch` (the architecture name, by default the one of `run_config`)</span>
 <span class="sd">    """</span>
     <span class="n">run_config</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"run_config"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-    <span class="n">arch</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"arch"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="c1"># an explicit arch wins (e.g. a font style model initialized from an orientation classifier)</span>
+    <span class="n">arch</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"arch"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">run_config</span><span class="o">.</span><span class="n">arch</span> <span class="k">if</span> <span class="n">run_config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">run_config</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">arch</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">arch</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"run_config or arch must be specified"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">task</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"classification"</span><span class="p">,</span> <span class="s2">"detection"</span><span class="p">,</span> <span class="s2">"recognition"</span><span class="p">,</span> <span class="s2">"layout"</span><span class="p">,</span> <span class="s2">"table_structure"</span><span class="p">,</span> <span class="s2">"formula"</span><span class="p">]:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"task must be one of classification, detection, recognition, layout, table_structure, formula"</span><span class="p">)</span>
-
-    <span class="c1"># default readme</span>
-    <span class="n">readme</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"""---</span>
-<span class="s2">language: en</span>
-<span class="s2">tags:</span>
-<span class="s2">- ocr</span>
-<span class="s2">- pytorch</span>
-<span class="s2">- doctr</span>
-<span class="s2">- </span><span class="si">{</span><span class="n">task</span><span class="si">}</span>
-<span class="s2">---</span>
-
-
-<span class="s2">&lt;p align="center"&gt;</span>
-<span class="s2">&lt;img src="https://doctr-static.mindee.com/models?id=v0.3.1/Logo_doctr.gif&amp;src=0" width="60%"&gt;</span>
-<span class="s2">&lt;/p&gt;</span>
-
-<span class="s2">**Optical Character Recognition made seamless &amp; accessible to anyone, powered by PyTorch**</span>
-
-<span class="s2">## Task: </span><span class="si">{</span><span class="n">task</span><span class="si">}</span>
-
-<span class="s2">https://github.com/mindee/doctr</span>
-
-<span class="s2">### Example usage:</span>
-
-<span class="s2">```python</span>
-<span class="s2">&gt;&gt;&gt; from doctr.io import DocumentFile</span>
-<span class="s2">&gt;&gt;&gt; from doctr.models import ocr_predictor, from_hub</span>
-
-<span class="s2">&gt;&gt;&gt; img = DocumentFile.from_images(['&lt;image_path&gt;'])</span>
-<span class="s2">&gt;&gt;&gt; # Load your model from the hub</span>
-<span class="s2">&gt;&gt;&gt; model = from_hub('mindee/my-model')</span>
-
-<span class="s2">&gt;&gt;&gt; # Pass it to the predictor</span>
-<span class="s2">&gt;&gt;&gt; # If your model is a recognition model:</span>
-<span class="s2">&gt;&gt;&gt; predictor = ocr_predictor(det_arch='db_mobilenet_v3_large',</span>
-<span class="s2">&gt;&gt;&gt;                           reco_arch=model,</span>
-<span class="s2">&gt;&gt;&gt;                           pretrained=True)</span>
-
-<span class="s2">&gt;&gt;&gt; # If your model is a detection model:</span>
-<span class="s2">&gt;&gt;&gt; predictor = ocr_predictor(det_arch=model,</span>
-<span class="s2">&gt;&gt;&gt;                           reco_arch='crnn_mobilenet_v3_small',</span>
-<span class="s2">&gt;&gt;&gt;                           pretrained=True)</span>
-
-<span class="s2">&gt;&gt;&gt; # Get your predictions</span>
-<span class="s2">&gt;&gt;&gt; res = predictor(img)</span>
-<span class="s2">```</span>
-<span class="s2">"""</span>
-
-    <span class="c1"># add run configuration to readme if available</span>
-    <span class="k">if</span> <span class="n">run_config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">arch</span> <span class="o">=</span> <span class="n">run_config</span><span class="o">.</span><span class="n">arch</span>
-        <span class="n">readme</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"""</span>
-<span class="s2">### Run Configuration</span>
-
-<span class="s2">```json</span>
-<span class="si">{</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="nb">vars</span><span class="p">(</span><span class="n">run_config</span><span class="p">),</span><span class="w"> </span><span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="si">}</span>
-<span class="s2">```</span>
-<span class="s2">"""</span>
-
+    <span class="k">if</span> <span class="n">task</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">AVAILABLE_ARCHS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"task must be one of </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">AVAILABLE_ARCHS</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">license</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">LICENSES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"license must be one of </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">LICENSES</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">arch</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">AVAILABLE_ARCHS</span><span class="p">[</span><span class="n">task</span><span class="p">]:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">"Architecture: </span><span class="si">{</span><span class="n">arch</span><span class="si">}</span><span class="s2"> for task: </span><span class="si">{</span><span class="n">task</span><span class="si">}</span><span class="s2"> not found.</span><span class="se">\</span>
-<span class="s2">                         </span><span class="se">\n</span><span class="s2">Available architectures: </span><span class="si">{</span><span class="n">AVAILABLE_ARCHS</span><span class="si">}</span><span class="s2">"</span>
+            <span class="sa">f</span><span class="s2">"Architecture: </span><span class="si">{</span><span class="n">arch</span><span class="si">}</span><span class="s2"> for task: </span><span class="si">{</span><span class="n">task</span><span class="si">}</span><span class="s2"> not found.</span><span class="se">\n</span><span class="s2">Available architectures: </span><span class="si">{</span><span class="n">AVAILABLE_ARCHS</span><span class="p">[</span><span class="n">task</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span>
+    <span class="k">if</span> <span class="n">task</span> <span class="o">==</span> <span class="s2">"font_style"</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"cfg"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"classes"</span><span class="p">),</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"a font style model must map each style attribute to its classes in `model.cfg['classes']`"</span><span class="p">)</span>
 
     <span class="n">commit_message</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Add </span><span class="si">{</span><span class="n">model_name</span><span class="si">}</span><span class="s2"> model"</span>
 
@@ -701,6 +952,7 @@
     <span class="n">api</span> <span class="o">=</span> <span class="n">HfApi</span><span class="p">()</span>
     <span class="n">repo_url</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">create_repo</span><span class="p">(</span><span class="n">model_name</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="n">get_token</span><span class="p">(),</span> <span class="n">repo_type</span><span class="o">=</span><span class="s2">"model"</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">full_repo_id</span> <span class="o">=</span> <span class="n">repo_url</span><span class="o">.</span><span class="n">repo_id</span>
+    <span class="n">readme</span> <span class="o">=</span> <span class="n">_model_card</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">full_repo_id</span><span class="p">,</span> <span class="n">arch</span><span class="p">,</span> <span class="n">task</span><span class="p">,</span> <span class="n">license</span><span class="o">=</span><span class="n">license</span><span class="p">,</span> <span class="n">run_config</span><span class="o">=</span><span class="n">run_config</span><span class="p">)</span>
 
     <span class="c1"># Save model files to a temporary directory</span>
     <span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">tmp_dir</span><span class="p">:</span>
@@ -743,7 +995,7 @@
     <span class="n">cfg</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"arch"</span><span class="p">)</span>
     <span class="n">cfg</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"task"</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">task</span> <span class="o">==</span> <span class="s2">"classification"</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">task</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"classification"</span><span class="p">,</span> <span class="s2">"crop_orientation"</span><span class="p">,</span> <span class="s2">"page_orientation"</span><span class="p">,</span> <span class="s2">"font_style"</span><span class="p">):</span>
         <span class="n">model</span> <span class="o">=</span> <span class="n">models</span><span class="o">.</span><span class="n">classification</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="n">arch</span><span class="p">](</span>
             <span class="n">pretrained</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">classes</span><span class="o">=</span><span class="n">cfg</span><span class="p">[</span><span class="s2">"classes"</span><span class="p">],</span> <span class="n">num_classes</span><span class="o">=</span><span class="n">cfg</span><span class="p">[</span><span class="s2">"num_classes"</span><span class="p">]</span>
         <span class="p">)</span>

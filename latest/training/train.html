@@ -777,7 +777,8 @@ python<span class="w"> </span>references/classification/train_orientation.py<spa
 </pre></div>
 </div>
 <p>The script reports the accuracy and macro F1 score of each attribute, and keeps the checkpoint with the best mean
-macro F1. <a class="reference external" href="https://github.com/mindee/doctr/tree/main/references/classification#readme">Full guide</a>.</p>
+macro F1. The font families are those of your labels (sorted by name), so the model learns your own families.
+<a class="reference external" href="https://github.com/mindee/doctr/tree/main/references/classification#readme">Full guide</a>.</p>
 </section>
 </section>
 <section id="hardware">
@@ -824,7 +825,8 @@ with the run metadata: architecture and task settings (vocabulary, class namesâ€
 versions and all the arguments.</p></li>
 <li><p><strong>Tracking</strong>: <code class="docutils literal notranslate"><span class="pre">--wb</span></code> logs to Weights &amp; Biases and <code class="docutils literal notranslate"><span class="pre">--clearml</span></code> to ClearML.</p></li>
 <li><p><strong>Evaluation</strong>: each task folder has an <code class="docutils literal notranslate"><span class="pre">evaluate.py</span></code> script, and a <code class="docutils literal notranslate"><span class="pre">latency.py</span></code> script to benchmark speed.</p></li>
-<li><p><strong>Sharing</strong>: <code class="docutils literal notranslate"><span class="pre">--push-to-hub</span></code> publishes the final model on the <a class="reference internal" href="sharing_models.html"><span class="std std-doc">Hugging Face Hub</span></a>.</p></li>
+<li><p><strong>Sharing</strong>: <code class="docutils literal notranslate"><span class="pre">--push-to-hub</span></code> publishes the final model on the <a class="reference internal" href="sharing_models.html"><span class="std std-doc">Hugging Face Hub</span></a>, with a model
+card for its task, under the Apache 2.0 license (<code class="docutils literal notranslate"><span class="pre">--hub-license</span> <span class="pre">cc-by-nc-nd-4.0</span></code> for non-commercial use only).</p></li>
 </ul>
 <p>Then <a class="reference internal" href="custom_models.html"><span class="std std-doc">load your checkpoint</span></a> into a predictor.</p>
 </section>

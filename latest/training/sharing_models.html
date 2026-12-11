@@ -576,8 +576,11 @@ classes…). Plug it into any predictor:</p>
 <span class="n">push_to_hf_hub</span><span class="p">(</span>
     <span class="n">model</span><span class="p">,</span>
     <span class="n">model_name</span><span class="o">=</span><span class="s2">"doctr-crnn-mobilenet-v3-large-french-v1"</span><span class="p">,</span>
-    <span class="n">task</span><span class="o">=</span><span class="s2">"recognition"</span><span class="p">,</span>  <span class="c1"># classification, detection, recognition, layout, table_structure or formula</span>
+    <span class="c1"># classification, crop_orientation, page_orientation, font_style, detection, recognition, layout,</span>
+    <span class="c1"># table_structure or formula</span>
+    <span class="n">task</span><span class="o">=</span><span class="s2">"recognition"</span><span class="p">,</span>
     <span class="n">arch</span><span class="o">=</span><span class="s2">"crnn_mobilenet_v3_large"</span><span class="p">,</span>
+    <span class="n">license</span><span class="o">=</span><span class="s2">"apache-2.0"</span><span class="p">,</span>  <span class="c1"># or "cc-by-nc-nd-4.0"</span>
 <span class="p">)</span>
 </pre></div>
 </div>
@@ -586,6 +589,24 @@ of the training:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>references/recognition/train.py<span class="w"> </span>crnn_mobilenet_v3_large<span class="w"> </span>--name<span class="w"> </span>doctr-crnn-mobilenet-v3-large<span class="w"> </span>--push-to-hub
 </pre></div>
 </div>
+<p>Each repository gets a model card written for its task:</p>
+<ul class="simple">
+<li><p>the metadata of the Hub (<code class="docutils literal notranslate"><span class="pre">library_name:</span> <span class="pre">doctr</span></code>, the license, the pipeline tag and tags for the task and the
+architecture), so that the model is found under the <a class="reference external" href="https://huggingface.co/models?library=doctr">docTR models</a>;</p></li>
+<li><p>a short description of the task;</p></li>
+<li><p>the code to load the model and plug it into the OCR predictor, and to use it on its own with the task predictor
+(e.g. <code class="docutils literal notranslate"><span class="pre">font_style_predictor</span></code> for a <code class="docutils literal notranslate"><span class="pre">font_style</span></code> model, <code class="docutils literal notranslate"><span class="pre">crop_orientation_predictor</span></code> for a crop orientation
+classifier);</p></li>
+<li><p>the model details: architecture, input shape, classes or vocabulary size;</p></li>
+<li><p>the license and, with the training scripts, the run configuration.</p></li>
+</ul>
+<p>The orientation tasks (<code class="docutils literal notranslate"><span class="pre">crop_orientation</span></code>, <code class="docutils literal notranslate"><span class="pre">page_orientation</span></code>) take MobileNetV3 models only, as the orientation
+predictors do. A font style model (<code class="docutils literal notranslate"><span class="pre">font_style</span></code>) maps each style attribute to its classes in <code class="docutils literal notranslate"><span class="pre">model.cfg[&quot;classes&quot;]</span></code>,
+e.g. your own font families: <code class="docutils literal notranslate"><span class="pre">from_hub</span></code> restores them.</p>
+<p>The license is the open <a class="reference external" href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a> by default. Use
+<code class="docutils literal notranslate"><span class="pre">license=&quot;cc-by-nc-nd-4.0&quot;</span></code> (<code class="docutils literal notranslate"><span class="pre">--hub-license</span> <span class="pre">cc-by-nc-nd-4.0</span></code> in the training scripts) to share a model for
+non-commercial use only, without modified versions
+(<a class="reference external" href="https://creativecommons.org/licenses/by-nc-nd/4.0/">CC BY-NC-ND 4.0</a>).</p>
 <section id="naming-conventions">
 <h3>Naming conventions<a class="headerlink" href="#naming-conventions" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -597,6 +618,12 @@ of the training:</p>
 <tbody>
 <tr class="row-even"><td><p>Classification</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">doctr-&lt;architecture&gt;-&lt;vocab&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Crop / page orientation</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">doctr-&lt;architecture&gt;-crop-orientation</span></code> / <code class="docutils literal notranslate"><span class="pre">doctr-&lt;architecture&gt;-page-orientation</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Font style</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">doctr-&lt;architecture&gt;-&lt;families&gt;</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>Detection</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">doctr-&lt;architecture&gt;</span></code></p></td>

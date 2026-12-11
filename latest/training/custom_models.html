@@ -709,15 +709,22 @@ building the predictor:</p>
 <h2>Font style classifier<a class="headerlink" href="#font-style-classifier" title="Link to this heading">#</a></h2>
 <p>The font style classifier is used with <code class="docutils literal notranslate"><span class="pre">detect_font_style=True</span></code>. Replace the default one after building the
 predictor:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">doctr.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">font_style_predictor</span><span class="p">,</span> <span class="n">mobilenet_v3_small_font_style</span><span class="p">,</span> <span class="n">ocr_predictor</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 
-<span class="n">style_model</span> <span class="o">=</span> <span class="n">mobilenet_v3_small_font_style</span><span class="p">(</span><span class="n">pretrained</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">doctr.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">font_style_predictor</span><span class="p">,</span> <span class="n">mobilenet_v3_small_font_style</span><span class="p">,</span> <span class="n">ocr_predictor</span>
+
+<span class="c1"># The run metadata written next to the checkpoint holds the classes of each attribute (e.g. your own font families)</span>
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"path/to/font_style.json"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="n">classes</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)[</span><span class="s2">"classes"</span><span class="p">]</span>
+<span class="n">style_model</span> <span class="o">=</span> <span class="n">mobilenet_v3_small_font_style</span><span class="p">(</span><span class="n">pretrained</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">classes</span><span class="o">=</span><span class="n">classes</span><span class="p">)</span>
 <span class="n">style_model</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="s2">"path/to/font_style.pt"</span><span class="p">)</span>
 
 <span class="n">predictor</span> <span class="o">=</span> <span class="n">ocr_predictor</span><span class="p">(</span><span class="n">pretrained</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">detect_font_style</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">predictor</span><span class="o">.</span><span class="n">font_style_predictor</span> <span class="o">=</span> <span class="n">font_style_predictor</span><span class="p">(</span><span class="n">style_model</span><span class="p">)</span>
 </pre></div>
 </div>
+<p>A model shared on the Hub (<code class="docutils literal notranslate"><span class="pre">--push-to-hub</span></code>) restores its classes by itself:
+<code class="docutils literal notranslate"><span class="pre">font_style_predictor(from_hub(&quot;&lt;user&gt;/&lt;repo&gt;&quot;))</span></code>.</p>
 <p>Any classification backbone works, as long as its <code class="docutils literal notranslate"><span class="pre">cfg[&quot;classes&quot;]</span></code> maps each style attribute to its classes, in the
 order of the model outputs, and its <code class="docutils literal notranslate"><span class="pre">cfg[&quot;input_shape&quot;]</span></code> is the input size it was trained with (both set by the
 training script).</p>

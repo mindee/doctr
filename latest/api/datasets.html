@@ -1334,7 +1334,8 @@ of every style attribute (cf. <cite>FONT_STYLE_ATTRIBUTES</cite>)</p>
 Other keys (e.g. “text”) are ignored. Without a “handwritten” key, a word is handwritten when its font
 category is handwriting.</p></li>
 <li><p><strong>attributes</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a><em>]</em><em>] </em><em>| </em><em>None</em>) – the classes of each attribute, in the order of the model outputs (defaults to
-<cite>FONT_STYLE_ATTRIBUTES</cite>)</p></li>
+<cite>FONT_STYLE_ATTRIBUTES</cite>), e.g. <cite>{**FONT_STYLE_ATTRIBUTES, “family”: your_families}</cite> for your own font
+families</p></li>
 <li><p><strong>**kwargs</strong> (<a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><em>Any</em></a>) – keyword arguments from <cite>AbstractDataset</cite>.</p></li>
 </ul>
 </dd>

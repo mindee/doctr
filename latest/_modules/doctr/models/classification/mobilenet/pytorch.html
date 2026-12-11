@@ -600,7 +600,7 @@
         <span class="c1"># Margin the OCR predictor adds around the word boxes to crop them for the model (relative to their height):</span>
         <span class="c1"># straight boxes need ~0.1 to keep the underline of a word, the tighter rotated boxes ~0.2</span>
         <span class="s2">"crop_margin"</span><span class="p">:</span> <span class="mf">0.15</span><span class="p">,</span>
-        <span class="s2">"url"</span><span class="p">:</span> <span class="s2">"https://github.com/mindee/doctr/releases/download/v1.2.0/font_style_mnv3s-9d4a1aca.pt"</span><span class="p">,</span>
+        <span class="s2">"url"</span><span class="p">:</span> <span class="s2">"https://github.com/mindee/doctr/releases/download/v1.2.0/font_style_mnv3s-9dc7a89a.pt"</span><span class="p">,</span>
     <span class="p">},</span>
 <span class="p">}</span>
 
@@ -653,9 +653,14 @@
 
     <span class="c1"># Load pretrained parameters</span>
     <span class="k">if</span> <span class="n">pretrained</span><span class="p">:</span>
-        <span class="c1"># The number of classes is not the same as the number of classes in the pretrained model =&gt;</span>
-        <span class="c1"># remove the last layer weights</span>
-        <span class="n">_ignore_keys</span> <span class="o">=</span> <span class="n">ignore_keys</span> <span class="k">if</span> <span class="n">kwargs</span><span class="p">[</span><span class="s2">"num_classes"</span><span class="p">]</span> <span class="o">!=</span> <span class="n">_num_classes</span><span class="p">(</span><span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">][</span><span class="s2">"classes"</span><span class="p">])</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="c1"># The number of classes is not the same as the number of classes in the pretrained model, or the grouped</span>
+        <span class="c1"># classes differ (e.g. your own font families, as many as ours) =&gt; remove the last layer weights</span>
+        <span class="n">_ignore_keys</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">ignore_keys</span>
+            <span class="k">if</span> <span class="n">kwargs</span><span class="p">[</span><span class="s2">"num_classes"</span><span class="p">]</span> <span class="o">!=</span> <span class="n">_num_classes</span><span class="p">(</span><span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">][</span><span class="s2">"classes"</span><span class="p">])</span>
+            <span class="ow">or</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">_cfg</span><span class="p">[</span><span class="s2">"classes"</span><span class="p">],</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="n">_cfg</span><span class="p">[</span><span class="s2">"classes"</span><span class="p">]</span> <span class="o">!=</span> <span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">][</span><span class="s2">"classes"</span><span class="p">])</span>
+            <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
         <span class="n">model</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">][</span><span class="s2">"url"</span><span class="p">],</span> <span class="n">ignore_keys</span><span class="o">=</span><span class="n">_ignore_keys</span><span class="p">)</span>
 
     <span class="n">model</span><span class="o">.</span><span class="n">cfg</span> <span class="o">=</span> <span class="n">_cfg</span>
@@ -849,10 +854,14 @@
 <span class="sd">    &gt;&gt;&gt; model = mobilenet_v3_small_font_style(pretrained=False)</span>
 <span class="sd">    &gt;&gt;&gt; input_tensor = torch.rand((1, 3, 64, 256), dtype=torch.float32)</span>
 <span class="sd">    &gt;&gt;&gt; out = model(input_tensor)</span>
+<span class="sd">    &gt;&gt;&gt; # Your own font families (the classification layer is initialized again)</span>
+<span class="sd">    &gt;&gt;&gt; from doctr.datasets import FONT_STYLE_ATTRIBUTES</span>
+<span class="sd">    &gt;&gt;&gt; model = mobilenet_v3_small_font_style(pretrained=True, classes={**FONT_STYLE_ATTRIBUTES, "family": ["A", "B"]})</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        pretrained: If True, returns a model pre-trained on our font style dataset</span>
-<span class="sd">        **kwargs: keyword arguments of the MobileNetV3 architecture</span>
+<span class="sd">        **kwargs: keyword arguments of the MobileNetV3 architecture (e.g. `classes`, the classes of each style</span>
+<span class="sd">            attribute)</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        a torch.nn.Module</span>
