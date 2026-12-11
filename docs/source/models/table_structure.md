@@ -24,18 +24,6 @@ above an IoU of 0.5), **structure accuracy**, the share of matched cells whose r
 Each model reads its tables as its predictor does: TableCenterNet centred on its canvas, LynxTSR at the top left of
 it (`--keep_ratio --symmetric_pad` and `--keep_ratio`).
 
-The benchmark is the validation split of ICDAR 2013, TG24K and WTW (7,793 tables), and both models are trained on
-its train split, LynxTSR fine-tuned from the weights of its authors on a 640 x 640 canvas (their weights, on a
-488 x 488 canvas, reach an F1 of 64.48 and a TEDS-S of 74.09). By source (F1 / TEDS-S):
-
-| Architecture | ICDAR 2013 (78 tables) | TG24K (4,800 tables) | WTW (2,915 tables) |
-| --- | ---: | ---: | ---: |
-| `tablecenternet` | 92.51 / 91.84 | 95.36 / 96.59 | 97.64 / 92.34 |
-| `lynxtsr` | 76.49 / 94.28 | 92.04 / 96.06 | 62.29 / 71.36 |
-
-LynxTSR is ~5x faster, but much less accurate on WTW (photos of wired tables, often skewed or curved). The times are
-those of the table predictors on 100 tables of the benchmark, on a CPU (Intel Core i7-14700K, 8 threads).
-
 ## Usage
 
 ```python
