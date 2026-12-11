@@ -745,8 +745,8 @@ script trains on synthetic words generated from the vocabulary, optionally with 
 <span class="w">  </span>--train_path<span class="w"> </span>path/to/train_set<span class="w"> </span>--val_path<span class="w"> </span>path/to/val_set<span class="w"> </span>--epochs<span class="w"> </span><span class="m">5</span>
 </pre></div>
 </div>
-<p>The same script trains <code class="docutils literal notranslate"><span class="pre">lynxtsr</span></code> at its own input size (488); add <code class="docutils literal notranslate"><span class="pre">--pretrained</span></code> to fine-tune it from its released
-weights.</p>
+<p>The same script trains <code class="docutils literal notranslate"><span class="pre">lynxtsr</span></code> at its own input size (640) by default; add <code class="docutils literal notranslate"><span class="pre">--pretrained</span></code> to fine-tune it from its
+pretrained weights, also on another canvas size (e.g. <code class="docutils literal notranslate"><span class="pre">--input_size</span> <span class="pre">768</span></code>).</p>
 <p><a class="reference external" href="https://github.com/mindee/doctr/tree/main/references/table#readme">Full guide</a>, including a toy dataset to try
 the pipeline end to end.</p>
 </section>

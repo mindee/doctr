@@ -810,9 +810,15 @@
     <span class="k">else</span><span class="p">:</span>
         <span class="n">kwargs</span><span class="p">[</span><span class="s2">"class_names"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">kwargs</span><span class="p">[</span><span class="s2">"class_names"</span><span class="p">])</span>
 
+    <span class="c1"># The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration)</span>
+    <span class="n">input_shape</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"input_shape"</span><span class="p">,</span> <span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">][</span><span class="s2">"input_shape"</span><span class="p">]))</span>
     <span class="c1"># Build the model</span>
     <span class="c1"># The classes are part of the configuration, so that the model can be rebuilt from it (e.g. by `from_hub`)</span>
-    <span class="n">model</span> <span class="o">=</span> <span class="n">LinkNet</span><span class="p">(</span><span class="n">feat_extractor</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">],</span> <span class="s2">"class_names"</span><span class="p">:</span> <span class="n">kwargs</span><span class="p">[</span><span class="s2">"class_names"</span><span class="p">]},</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">LinkNet</span><span class="p">(</span>
+        <span class="n">feat_extractor</span><span class="p">,</span>
+        <span class="n">cfg</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">default_cfgs</span><span class="p">[</span><span class="n">arch</span><span class="p">],</span> <span class="s2">"class_names"</span><span class="p">:</span> <span class="n">kwargs</span><span class="p">[</span><span class="s2">"class_names"</span><span class="p">],</span> <span class="s2">"input_shape"</span><span class="p">:</span> <span class="n">input_shape</span><span class="p">},</span>
+        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+    <span class="p">)</span>
     <span class="c1"># Load pretrained parameters</span>
     <span class="k">if</span> <span class="n">pretrained</span><span class="p">:</span>
         <span class="c1"># The number of class_names is not the same as the number of classes in the pretrained model =&gt;</span>
