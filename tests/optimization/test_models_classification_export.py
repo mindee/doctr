@@ -38,6 +38,7 @@ from doctr.models.utils import _CompiledModule, export_model_to_onnx
         ["vit_det_m", (3, 32, 32), (126,)],
         ["starnet_s3", (3, 32, 32), (126,)],
         ["hgnetv2_b4", (3, 32, 32), (126,)],
+        ["pplcnet_x1_0", (3, 32, 32), (126,)],
     ],
 )
 # Coverage tracing slows the (pure Python) dynamo export down ~3x: its code paths are covered by the other tests
