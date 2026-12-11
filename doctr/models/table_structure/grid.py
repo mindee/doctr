@@ -269,8 +269,14 @@ def _split_rows(grid: _Grid, line_height: float) -> None:
             continue
         line_of = dict(zip(words, _group(centers[words], line_height / 2).tolist()))
         n_lines = max(line_of.values()) + 1
-        multi = [i for i in filled if len({line_of[w] for w in grid.cell_words[i]}) > 1]
+        cell_lines = [{line_of[w] for w in grid.cell_words[i]} for i in filled]
+        multi = [i for i, lines in zip(filled, cell_lines) if len(lines) > 1]
         if len(multi) < 2 or 2 * len(multi) < len(filled):
+            continue
+        # Merged rows put text level in several cells on most lines: a long cell next to a short multi-line one (e.g. a
+        # title and its paragraphs) shares only a few lines and keeps its row
+        shared = sum(1 for k in range(n_lines) if sum(k in lines for lines in cell_lines) >= 2)
+        if 2 * shared < n_lines:
             continue
         for lc in grid.logic:  # the rows below move down, the cells spanning the row grow
             if not lc[0] == lc[1] == r:
@@ -314,6 +320,60 @@ def _split_rows(grid: _Grid, line_height: float) -> None:
             split(i, cell_lines, list(zip(starts, ends)))
 
 
+def _free_span(taken: dict[tuple[int, int], int], rs: int, re: int, cs: int, ce: int) -> tuple[int, int]:
+    """The end row and column of the largest free rectangle within a span, from its (free) top-left: grown along the
+    columns then the rows, or along the rows then the columns"""
+
+    def free(rows: range, cols: range) -> bool:
+        return not any((r, c) in taken for r in rows for c in cols)
+
+    c1 = cs
+    while c1 < ce and free(range(rs, rs + 1), range(c1 + 1, c1 + 2)):
+        c1 += 1
+    r1 = rs
+    while r1 < re and free(range(r1 + 1, r1 + 2), range(cs, c1 + 1)):
+        r1 += 1
+    r2 = rs
+    while r2 < re and free(range(r2 + 1, r2 + 2), range(cs, cs + 1)):
+        r2 += 1
+    c2 = cs
+    while c2 < ce and free(range(rs, r2 + 1), range(c2 + 1, c2 + 2)):
+        c2 += 1
+    return (r1, c1) if (r1 - rs + 1) * (c1 - cs + 1) >= (r2 - rs + 1) * (c2 - cs + 1) else (r2, c2)
+
+
+def _resolve_overlaps(grid: _Grid) -> None:
+    """Give every place of the grid to one cell at most: a cell holding text, then the smaller one, keeps its places.
+    A span reaching another cell stops before it (the largest rectangle left from its top-left, its box cut at the grid
+    lines), and a cell whose top-left is taken gives its words to the cell there."""
+    logic = np.asarray(grid.logic)
+    if len(logic) < 2:
+        return
+    areas = (logic[:, 1] - logic[:, 0] + 1) * (logic[:, 3] - logic[:, 2] + 1)
+    places = {(r, c) for rs, re, cs, ce in logic for r in range(rs, re + 1) for c in range(cs, ce + 1)}
+    if int(areas.sum()) == len(places):
+        return
+    row_lines, col_lines = grid.lines(0), grid.lines(1)
+    owner: dict[tuple[int, int], int] = {}
+    keep = np.ones(len(logic), dtype=bool)
+    order = sorted(range(len(logic)), key=lambda i: (not grid.cell_words[i], areas[i], *logic[i, [0, 2]]))
+    for i in order:
+        rs, re, cs, ce = map(int, logic[i])
+        if (rs, cs) in owner:
+            grid.cell_words[owner[(rs, cs)]] += grid.cell_words[i]
+            keep[i] = False
+            continue
+        if any((r, c) in owner for r in range(rs, re + 1) for c in range(cs, ce + 1)):
+            re, ce = _free_span(owner, rs, re, cs, ce)
+        if [rs, re, cs, ce] != grid.logic[i]:
+            box = grid.boxes[i]
+            box[3] = min(box[3], row_lines[re + 1]) if re < grid.logic[i][1] else box[3]
+            box[2] = min(box[2], col_lines[ce + 1]) if ce < grid.logic[i][3] else box[2]
+            grid.logic[i] = [rs, re, cs, ce]
+        owner.update({(r, c): i for r in range(rs, re + 1) for c in range(cs, ce + 1)})
+    grid.keep(keep)
+
+
 def _reading_order(words: np.ndarray, idcs: list[int], line_height: float) -> list[int]:
     """Order the words of a cell: text lines top to bottom, words left to right"""
     lines = _group((words[idcs, 1] + words[idcs, 3]) / 2, line_height / 2)
@@ -326,7 +386,8 @@ def fill_table_grid(
     """Make the grid of a table consistent with its text, and assign every word of the table to a cell.
 
     The words outside of every cell complete the grid, the rows / columns split by the model are merged, the ones
-    without text are removed, and the rows merged by the model are split along their text lines.
+    without text are removed, the rows merged by the model are split along their text lines, and the spans that
+    overlap other cells are cut so that every place belongs to one cell at most.
 
     Args:
         cells: the (C, 4) cell boxes predicted by the table model
@@ -360,8 +421,12 @@ def fill_table_grid(
             _complete(grid, np.flatnonzero(~assigned), line_height)
         _merge_and_prune(grid)
         _split_rows(grid, line_height)
+        _resolve_overlaps(grid)
         grid.localize()
         grid.cell_words = [_reading_order(w, idcs, line_height) if idcs else [] for idcs in grid.cell_words]
+    else:
+        _resolve_overlaps(grid)
+        grid.localize()
     return np.asarray(grid.boxes), np.asarray(grid.logic, dtype=np.int64), grid.cell_words, grid.origin
 
 

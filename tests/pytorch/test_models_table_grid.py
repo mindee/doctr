@@ -2,6 +2,7 @@ import numpy as np
 
 from doctr.models.table_structure.grid import (
     _axis_slots,
+    _free_span,
     _grid_lines,
     _group,
     as_polygons,
@@ -127,6 +128,14 @@ def test_fill_table_grid_split_rows():
     grid, _, _ = _table(cells, logic, words)
     assert grid == [["Unit price", "Qty"], ["10", "2"]]
 
+    # A title on 2 lines next to its paragraphs on 6 lines (e.g. the terms of a contract) shares 2 of the 6 lines:
+    # the row is not split along the paragraph lines
+    cells, logic = _grid([100, 300, 500], [100, 160, 520])
+    words = {"Name": _word(200, 130), "Value": _word(400, 130), "Water": _word(200, 190), "damage": _word(200, 220)}
+    words |= {f"line{k}": _word(400, 190 + 30 * k) for k in range(6)}
+    grid, _, _ = _table(cells, logic, words)
+    assert grid == [["Name", "Value"], ["Water damage", " ".join(f"line{k}" for k in range(6))]]
+
     # A cell shorter than its row holds a word of its slot lying below it: the split cells enclose their text
     cells, logic = _grid([100, 300, 500, 700], [100, 160, 340])
     cells[4, 3] = 200
@@ -148,6 +157,32 @@ def test_fill_table_grid_split_rows():
     words = {"Acquired": _word(200, 150), "Taken": _word(200, 250), "label": _word(400, 200)}
     _, out_logic, _ = _table(cells, logic, words)
     np.testing.assert_array_equal(out_logic, logic)
+
+
+def test_fill_table_grid_overlapping_spans():
+    # An empty cell spanning 2 rows of the second column also covers the cell holding "F1" in the second row: the span
+    # stops before it (its box at the row line), and every place belongs to one cell
+    cells = [[100, 100, 300, 200], [100, 200, 300, 300], [300, 200, 500, 300], [300, 100, 500, 300]]
+    logic = [[0, 0, 0, 0], [1, 1, 0, 0], [1, 1, 1, 1], [0, 1, 1, 1]]
+    words = {"Name": _word(200, 150), "Recall": _word(200, 250), "F1": _word(400, 250)}
+    grid, out_logic, origin = _table(cells, logic, words)
+    assert grid == [["Name", ""], ["Recall", "F1"]]
+    assert sorted(out_logic.tolist()) == [[0, 0, 0, 0], [0, 0, 1, 1], [1, 1, 0, 0], [1, 1, 1, 1]]
+    boxes, out_logic, _, _ = fill_table_grid(np.asarray(cells, dtype=float), np.asarray(logic), np.zeros((0, 4)))
+    np.testing.assert_allclose(boxes[out_logic.tolist().index([0, 0, 1, 1])], [300, 100, 500, 200])
+    # The largest free rectangle from the top-left of a span: other cells right of it and below it
+    taken = {(0, 2): 0, (2, 0): 1}
+    assert _free_span(taken, 0, 2, 0, 2) == (1, 1) and _free_span({(0, 1): 0}, 0, 2, 0, 1) == (2, 0)
+    # A cell whose top-left is taken by a cell holding text gives its words to it
+    cells = [[100, 100, 300, 200], [100, 100, 500, 200]]
+    words = {"Total": _word(200, 150), "due": _word(400, 150)}
+    grid, out_logic, _ = _table(cells, [[0, 0, 0, 0], [0, 0, 0, 1]], words)
+    assert all(
+        sum(rs <= r <= re and cs <= c <= ce for rs, re, cs, ce in out_logic) == 1
+        for r in range(out_logic[:, 1].max() + 1)
+        for c in range(out_logic[:, 3].max() + 1)
+    )
+    assert " ".join(filter(None, (v for row in grid for v in row))) == "Total due"
 
 
 def _rotated(box, angle, pivot=(500.0, 500.0)):
