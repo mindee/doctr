@@ -83,8 +83,9 @@ _ADOC_LINE_MARKERS = "=*.-/+"
 _ADOC_BREAK = re.compile(r"^\s*'{3,}\s*$")
 # E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)
 _ADOC_EMAIL = re.compile(r"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b")
-# The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ...
-_ADOC_REPLACEMENT = re.compile(r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)")
+# The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ..., and the
+# apostrophe between letters (made a curly one: "D'LA" -> "D’LA")
+_ADOC_REPLACEMENT = re.compile(r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)|(?<=\w)'(?=\w)")
 
 
 def _covering_region_indices(

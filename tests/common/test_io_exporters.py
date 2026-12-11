@@ -478,6 +478,7 @@ def test_markdown_finalize_line(line, expected):
         ("(C) Paris (R) (TM)", "&#40;C) Paris &#40;R) &#40;TM)"),
         ("pages 3--7 -- end", "pages 3&#45;-7 &#45;- end"),
         ("Wait... 12....", "Wait&#46;.. 12&#46;&#46;.."),
+        ("D'LA it's 'quoted' 5'7", "D&#39;LA it&#39;s 'quoted' 5&#39;7"),
         ("(c) (A) a-b 1..2", "(c) (A) a-b 1..2"),
     ],
 )
