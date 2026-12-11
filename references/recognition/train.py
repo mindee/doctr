@@ -374,7 +374,9 @@ def main(args):
 
     # Load doctr model
     with barrier_download(rank, distributed):
-        model = recognition.__dict__[args.arch](pretrained=args.pretrained, vocab=vocab)
+        model = recognition.__dict__[args.arch](
+            pretrained=args.pretrained, vocab=vocab, input_shape=(3, args.input_size, 4 * args.input_size)
+        )
 
     # Resume weights
     if isinstance(args.resume, str):

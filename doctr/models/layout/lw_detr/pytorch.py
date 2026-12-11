@@ -806,6 +806,10 @@ def _lw_detr(
     _cfg = deepcopy(default_cfgs[arch])
     _cfg["class_names"] = sorted(kwargs["class_names"])
     kwargs.pop("class_names")
+    # The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration).
+    # The backbone keeps its positional embedding (interpolated to the input size), so that the pretrained parameters
+    # load for any input size
+    _cfg["input_shape"] = tuple(kwargs.pop("input_shape", _cfg["input_shape"]))
 
     # Build the feature extractor
     backbone = backbone_fn(

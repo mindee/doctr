@@ -19,7 +19,7 @@ from torchvision.ops import roi_align
 
 from ...classification import pplcnet_x1_0
 from ...utils import conv_sequence_pt, load_pretrained_params
-from .base import MAX_CELLS, START, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, printer
+from .base import START, STEP, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, num_positions, printer
 
 __all__ = ["LynxTSR", "lynxtsr"]
 
@@ -29,24 +29,15 @@ default_cfgs: dict[str, dict[str, Any]] = {
         # given in RGB order and the input channels of the first convolution are reversed in the weights
         "mean": (0.406, 0.456, 0.485),
         "std": (0.225, 0.224, 0.229),
-        "input_shape": (3, 488, 488),
-        "url": "https://github.com/sibisrinivasb/doctr/releases/download/lynxtsr-weights-0.2.0/lynxtsr-30e0b8c7.pt",
+        # Other (even) input sizes: the splitter scores `size / 2` positions along each axis
+        "input_shape": (3, 640, 640),
+        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/lynxtsr-8bedee5a.pt",
     },
 }
 
-CANVAS = 488  # the networks read a 488 x 488 canvas
-
-# The splitter reads a 488 x 488 canvas: 244 positions down (rows) and across (columns), 2 pixels each
-POSITIONS = 244
-# Neck levels 0-3 (strides 4, 8, 16, 32) and, for the rows only, the stem map (stride 2) as a fifth level:
-# each level's profile is repeated to reach the 244 positions
-_ROW_UPS = (2, 4, 8, 16, 1)
-_COL_UPS = (2, 4, 8, 16)
-_SEGMENTS = 4  # segment means kept when a map is collapsed along its messaging axis
-# Messaging-axis downsampling of each level on the 488 canvas (levels of 122, 61, 31 and 16 positions, the stem 244):
-# min(4, positions // 16), never below 16 positions, and 8 for the stem
-_ROW_DOWNS = (4, 3, 1, 1, 8)
-_COL_DOWNS = (4, 3, 1, 1)
+# The strides of the stem map and of the 4 neck levels
+STEM_STRIDE = 2
+NECK_STRIDES = (4, 8, 16, 32)
 
 
 def _conv_bn_act(
@@ -193,25 +184,41 @@ class _RESA(nn.Module):
         return x + self.o(h)
 
 
-def _collapse(x: torch.Tensor) -> torch.Tensor:
+def _collapse(x: torch.Tensor, segments: int) -> torch.Tensor:
     """[B, C, A, M] -> [B, (segments + 2) * C, A]: the means of the segments of the last axis, its mean and its max"""
     m = x.shape[-1]
-    cuts = [k * m // _SEGMENTS for k in range(_SEGMENTS + 1)]
-    parts = [x[..., cuts[k] : max(cuts[k + 1], cuts[k] + 1)].mean(-1) for k in range(_SEGMENTS)]
+    cuts = [k * m // segments for k in range(segments + 1)]
+    parts = [x[..., cuts[k] : max(cuts[k + 1], cuts[k] + 1)].mean(-1) for k in range(segments)]
     return torch.cat([*parts, x.mean(-1), x.amax(-1)], 1)
 
 
-def _fit(profile: torch.Tensor, up: int) -> torch.Tensor:
-    """Repeat a [B, C, A] profile `up` times along A and crop (or pad) it to the 244 positions"""
+def _fit(profile: torch.Tensor, stride: int, positions: int) -> torch.Tensor:
+    """Bring a [B, C, A] profile of a map of the given stride to the splitter's positions: each value is repeated over
+    the positions it covers, then the profile is cropped (or padded) to the number of positions"""
+    up = stride // STEP
     if up > 1:
         # Position j reads j // up: the same values as `repeat_interleave` and a crop, which torch.compile (inductor,
         # CPU) gets wrong inside the `torch.cat` of the profiles when `up` is 16 and the crop is not a multiple of 16
-        index = torch.arange(min(POSITIONS, profile.shape[2] * up), device=profile.device) // up
+        index = torch.arange(min(positions, profile.shape[2] * up), device=profile.device) // up
         profile = profile.index_select(2, index)
-    profile = profile[:, :, :POSITIONS]
-    if profile.shape[2] < POSITIONS:
-        profile = F.pad(profile, (0, POSITIONS - profile.shape[2]))
+    profile = profile[:, :, :positions]
+    if profile.shape[2] < positions:
+        profile = F.pad(profile, (0, positions - profile.shape[2]))
     return profile
+
+
+def _pool_factor(size: int, stride: int, max_factor: int, min_length: int = 16) -> int:
+    """The pooling factor along the messaging axis of a map of the given stride, on a canvas axis of the given size: up
+    to `max_factor`, never below `min_length` positions (each stride-2 layer rounds its size up)"""
+    return max(1, min(max_factor, math.ceil(size / stride) // min_length))
+
+
+def _pool_messaging_axis(x: torch.Tensor, axis: int, factor: int) -> torch.Tensor:
+    """Average-pool a map along its messaging axis (2: height, 3: width) by a static factor"""
+    if factor <= 1:
+        return x
+    kernel = (1, factor) if axis == 3 else (factor, 1)
+    return F.avg_pool2d(x, kernel, kernel)
 
 
 class _MultiHeadAttention(nn.Module):
@@ -277,16 +284,17 @@ class _DeltaFusion(nn.Module):
 
 
 class _Branch(nn.Module):
-    """One axis of the splitter: a 1D encoder over the 244 positions, a separator logit at each position and,
-    optionally, the logits of the number of lines
+    """One axis of the splitter: a 1D encoder over the positions, a separator logit at each position and, optionally,
+    the logits of the number of lines
 
     Args:
         in_channels: number of channels of the input profile
+        positions: number of positions along the axis
         d_model: width of the encoder
         num_counts: number of classes of the count head (None for no count head)
     """
 
-    def __init__(self, in_channels: int, d_model: int = 192, num_counts: int | None = None) -> None:
+    def __init__(self, in_channels: int, positions: int, d_model: int = 192, num_counts: int | None = None) -> None:
         super().__init__()
         self.inp = nn.Conv1d(in_channels, d_model, 1)
         self.fuse = _DeltaFusion(d_model)
@@ -294,8 +302,8 @@ class _Branch(nn.Module):
         self.pws = nn.ModuleList([nn.Conv1d(d_model, d_model, 1) for _ in range(3)])
         self.tf = nn.ModuleList([_EncoderLayer(d_model, 6, 2 * d_model) for _ in range(3)])
         # Sinusoidal position encoding, built in float32 as during training
-        pe = np.zeros((POSITIONS, d_model), np.float32)
-        pos = np.arange(POSITIONS)[:, None].astype(np.float32)
+        pe = np.zeros((positions, d_model), np.float32)
+        pos = np.arange(positions)[:, None].astype(np.float32)
         div = np.exp(np.arange(0, d_model, 2) * (-math.log(10000.0) / d_model))
         pe[:, 0::2], pe[:, 1::2] = np.sin(pos * div), np.cos(pos * div)
         self.register_buffer("pe", torch.from_numpy(pe), persistent=False)
@@ -325,53 +333,72 @@ class _Branch(nn.Module):
 
 
 class _Splitter(nn.Module):
-    """The splitter of LynxTSR: a separator logit at each of the 244 row positions and 244 column positions, and the
-    number of columns. Each neck level is downsampled and messaged (RESA) along one axis, collapsed into a profile
-    indexed by the other axis and brought to the 244 positions; the rows also read the stem map, the columns a vote
-    map scored on the finest level.
+    """The splitter of LynxTSR: a separator logit at each row position and each column position (one every 2 pixels of
+    the canvas), and the number of columns. Each neck level is pooled and messaged (RESA) along one axis, collapsed into
+    a profile indexed by the other axis and brought to the positions; the rows also read the stem map, the columns a
+    vote map scored on the finest level.
 
     Args:
+        canvas_size: the canvas height and width, in pixels
         channels: number of channels of the neck levels
         stem_channels: number of channels of the stem map
         num_col_counts: number of classes of the column count
+        segments: number of segment means kept when a map is collapsed along its messaging axis
+        max_pool: largest pooling factor along the messaging axis of the neck levels (twice that for the stem map)
     """
 
-    def __init__(self, channels: int = 96, stem_channels: int = 32, num_col_counts: int = 64) -> None:
+    def __init__(
+        self,
+        canvas_size: tuple[int, int],
+        channels: int = 96,
+        stem_channels: int = 32,
+        num_col_counts: int = 64,
+        segments: int = 4,
+        max_pool: int = 4,
+    ) -> None:
         super().__init__()
-        width = (_SEGMENTS + 2) * channels
+        height, width = canvas_size
+        self.positions = (num_positions(height), num_positions(width))
+        self.segments = segments
+        # The rows message along the width (the 4 neck levels, then the stem map), the columns along the height
+        self.row_pools = [_pool_factor(width, stride, max_pool) for stride in NECK_STRIDES]
+        self.row_pools.append(_pool_factor(width, STEM_STRIDE, 2 * max_pool))
+        self.col_pools = [_pool_factor(height, stride, max_pool) for stride in NECK_STRIDES]
         self.tap_proj = nn.Conv2d(stem_channels, channels, 1)
         self.colvote = nn.Conv2d(channels, 1, 1)
-        self.resa_row = nn.ModuleList([_RESA(channels, axis=3) for _ in _ROW_UPS])
-        self.resa_col = nn.ModuleList([_RESA(channels, axis=2) for _ in _COL_UPS])
-        self.row = _Branch(width * len(_ROW_UPS))
-        self.col = _Branch(width * len(_COL_UPS) + _SEGMENTS + 2, num_counts=num_col_counts)
+        # The rows read the 4 neck levels and the stem map, the columns the 4 neck levels and the vote map
+        self.resa_row = nn.ModuleList([_RESA(channels, axis=3) for _ in range(len(NECK_STRIDES) + 1)])
+        self.resa_col = nn.ModuleList([_RESA(channels, axis=2) for _ in NECK_STRIDES])
+        profile_width = (segments + 2) * channels
+        self.row = _Branch(profile_width * (len(NECK_STRIDES) + 1), self.positions[0])
+        self.col = _Branch(
+            profile_width * len(NECK_STRIDES) + segments + 2, self.positions[1], num_counts=num_col_counts
+        )
 
     def _row_profile(self, feats: list[torch.Tensor]) -> torch.Tensor:
         levels = [*feats[:4], self.tap_proj(feats[4])]
         profiles = []
-        for level, up, down, resa in zip(levels, _ROW_UPS, _ROW_DOWNS, self.resa_row):
-            if down > 1:
-                level = F.avg_pool2d(level, (1, down), (1, down))
-            profiles.append(_fit(_collapse(resa(level)), up))
+        for level, stride, pool, resa in zip(levels, (*NECK_STRIDES, STEM_STRIDE), self.row_pools, self.resa_row):
+            level = resa(_pool_messaging_axis(level, 3, pool))
+            profiles.append(_fit(_collapse(level, self.segments), stride, self.positions[0]))
         return torch.cat(profiles, 1)
 
     def _col_profile(self, feats: list[torch.Tensor]) -> torch.Tensor:
         profiles = []
-        for idx, (level, up, down, resa) in enumerate(zip(feats[:4], _COL_UPS, _COL_DOWNS, self.resa_col)):
-            if down > 1:
-                level = F.avg_pool2d(level, (down, 1), (down, 1))
-            level = resa(level)
+        for idx, (level, stride, pool, resa) in enumerate(zip(feats[:4], NECK_STRIDES, self.col_pools, self.resa_col)):
+            level = resa(_pool_messaging_axis(level, 2, pool))
             if idx == 0:
                 vote = torch.sigmoid(self.colvote(level))
-            profiles.append(_fit(_collapse(level.transpose(2, 3)), up))
-        profiles.append(_fit(_collapse(vote.transpose(2, 3)), 2))
+            profiles.append(_fit(_collapse(level.transpose(2, 3), self.segments), stride, self.positions[1]))
+        profiles.append(_fit(_collapse(vote.transpose(2, 3), self.segments), NECK_STRIDES[0], self.positions[1]))
         return torch.cat(profiles, 1)
 
     def forward(self, feats: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """feats: the 4 neck levels (strides 4 to 32) and the stem map (stride 2)
 
         Returns:
-            the row separator logits (B, 244), the column separator logits (B, 244) and the column count logits
+            the row separator logits (B, row positions), the column separator logits (B, column positions) and the
+            column count logits
         """
         row_logits, _ = self.row(self._row_profile(feats))
         col_logits, col_counts = self.col(self._col_profile(feats))
@@ -389,13 +416,20 @@ class _Merger(nn.Module):
         num_layers: number of (row, column) layer pairs
         max_rows: number of row position embeddings (larger grids reuse the last one)
         max_cols: number of column position embeddings (larger grids reuse the last one)
+        strides: the strides of the two neck levels the cells are read on
     """
 
     def __init__(
-        self, channels: int = 96, d_model: int = 128, num_layers: int = 3, max_rows: int = 64, max_cols: int = 40
+        self,
+        channels: int = 96,
+        d_model: int = 128,
+        num_layers: int = 3,
+        max_rows: int = 64,
+        max_cols: int = 40,
+        strides: tuple[int, int] = NECK_STRIDES[:2],
     ) -> None:
         super().__init__()
-        self.max_rows, self.max_cols = max_rows, max_cols
+        self.max_rows, self.max_cols, self.strides = max_rows, max_cols, strides
         self.inp = nn.Sequential(nn.LayerNorm(2 * 9 * channels), nn.Linear(2 * 9 * channels, d_model))
         self.rpe = nn.Embedding(max_rows, d_model // 2)
         self.cpe = nn.Embedding(max_cols, d_model // 2)
@@ -410,8 +444,8 @@ class _Merger(nn.Module):
     def forward(
         self, f0: torch.Tensor, f1: torch.Tensor, boxes: torch.Tensor, return_aux: bool = False
     ) -> tuple[torch.Tensor, ...]:
-        """One table: f0 (1, C, 122, 122) and f1 (1, C, 61, 61) the two finest neck levels, boxes (rows, cols, 4) the
-        cells' (x0, y0, x1, y1) on the canvas
+        """One table: f0 (1, C, H / 4, W / 4) and f1 (1, C, H / 8, W / 8) the two finest neck levels, boxes
+        (rows, cols, 4) the cells' (x0, y0, x1, y1) on the canvas
 
         Returns:
             the cell logits (rows, cols, 4: start, joins left, joins up, joins both), the row logits (rows,: the row
@@ -421,8 +455,8 @@ class _Merger(nn.Module):
         rois = torch.cat([boxes.new_zeros(nr * nc, 1), boxes.reshape(-1, 4)], 1)
         x = torch.cat(
             [
-                roi_align(f, rois, 3, spatial_scale=f.shape[-1] / CANVAS, sampling_ratio=2, aligned=True).flatten(1)
-                for f in (f0, f1)
+                roi_align(f, rois, 3, spatial_scale=1 / stride, sampling_ratio=2, aligned=True).flatten(1)
+                for f, stride in zip((f0, f1), self.strides)
             ],
             1,
         )
@@ -472,14 +506,15 @@ def _focal(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
 
 class LynxTSR(nn.Module):
     """LynxTSR, table structure recognition in one pass: a splitter predicts every row and column separator at once on a
-    488 x 488 canvas (the table at its top left), the cell grid they draw is read by a merger that joins the cells that
-    span, and a printer turns its scores into a legal grid (`<https://github.com/torvexlabs/lynxtsr>`_).
+    canvas (the table at its top left, 640 x 640 for the pretrained model), the cell grid they draw is read by a merger
+    that joins the cells that span, and a printer turns its scores into a legal grid
+    (`<https://github.com/torvexlabs/lynxtsr>`_).
 
     Args:
         feat_extractor: the PP-LCNet backbone serving as feature extractor (returns the stem + 4 stage maps)
         assume_straight_pages: if True, the predictor will fit straight boxes to the cells
         exportable: onnx exportable returns only the splitter's scores and the two neck maps the merger reads
-        cfg: the configuration dict of the model
+        cfg: the configuration dict of the model (its `input_shape` sets the canvas)
     """
 
     # The normalization the canvases are recovered with (buffers)
@@ -494,15 +529,18 @@ class LynxTSR(nn.Module):
         cfg: dict[str, Any] | None = None,
     ) -> None:
         super().__init__()
+        cfg = cfg or default_cfgs["lynxtsr"]
+        # The canvas (height, width) the tables are read on
+        self.canvas_size = (int(cfg["input_shape"][-2]), int(cfg["input_shape"][-1]))
         self.feat_extractor = feat_extractor
         self.neck = CSPPAN([64, 128, 256, 512], 96)
-        self.splitter = _Splitter()
+        self.splitter = _Splitter(self.canvas_size)
         self.merger = _Merger()
         self.postprocessor = LynxTSRPostProcessor(assume_straight_pages)
         self.assume_straight_pages = assume_straight_pages
         self.exportable = exportable
         self.cfg = cfg
-        mean, std = (cfg or default_cfgs["lynxtsr"])["mean"], (cfg or default_cfgs["lynxtsr"])["std"]
+        mean, std = cfg["mean"], cfg["std"]
         self.register_buffer("_mean", torch.tensor(mean).view(1, 3, 1, 1), persistent=False)
         self.register_buffer("_std", torch.tensor(std).view(1, 3, 1, 1), persistent=False)
 
@@ -515,6 +553,12 @@ class LynxTSR(nn.Module):
         """
         load_pretrained_params(self, path_or_url, **kwargs)
 
+    @property
+    def max_cells(self) -> int:
+        """The largest grid the merger reads (a larger grid is returned unmerged): one position embedding per row and
+        per column"""
+        return self.merger.max_rows * self.merger.max_cols
+
     def _forward_maps(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         feats = self.feat_extractor(x)
         levels = self.neck([feats[str(idx)] for idx in range(1, 5)])
@@ -522,7 +566,7 @@ class LynxTSR(nn.Module):
         return rows, cols, counts, levels[0], levels[1]
 
     def _canvases(self, x: torch.Tensor) -> np.ndarray:
-        """The canvases as uint8 BGR pictures (B, 488, 488, 3), recovered exactly from the normalized input"""
+        """The canvases as uint8 BGR pictures (B, H, W, 3), recovered exactly from the normalized input"""
         pixels = ((x.float() * self._std + self._mean) * 255).round().clamp(0, 255).to(torch.uint8)
         return np.ascontiguousarray(pixels.flip(1).permute(0, 2, 3, 1).cpu().numpy())
 
@@ -550,7 +594,7 @@ class LynxTSR(nn.Module):
         for idx, (canvas, extent) in enumerate(zip(canvases, extents)):
             xe, ye = self.postprocessor.cuts(rows_[idx], cols_[idx], int(counts_[idx].argmax()), canvas, extent)
             nr, nc = len(ye) - 1, len(xe) - 1
-            if nr * nc > MAX_CELLS:
+            if nr * nc > self.max_cells:
                 grid, kept_rows, kept_cols, probs = np.zeros((nr, nc), np.int64), list(range(nr)), list(range(nc)), None
             else:
                 boxes = torch.from_numpy(cell_boxes(xe, ye)).to(device=f0.device, dtype=f0.dtype)
@@ -559,7 +603,7 @@ class LynxTSR(nn.Module):
                 grid, kept_rows, kept_cols = printer(cell_logits, row_logits)
                 e = np.exp(cell_logits - cell_logits.max(-1, keepdims=True))
                 probs = (e / e.sum(-1, keepdims=True))[..., START]
-            preds.append(self.postprocessor.cells(grid, kept_rows, kept_cols, xe, ye, probs))
+            preds.append(self.postprocessor.cells(grid, kept_rows, kept_cols, xe, ye, probs, self.canvas_size))
         return preds
 
     def forward(
@@ -569,7 +613,7 @@ class LynxTSR(nn.Module):
         return_model_output: bool = False,
         return_preds: bool = False,
     ) -> dict[str, Any]:
-        """x: (B, 3, 488, 488) tables resized to fit the canvas at its top left and normalized"""
+        """x: (B, 3, H, W) tables resized to fit the canvas at its top left and normalized"""
         maps = self._forward_maps(x)
         if self.exportable:
             return dict(zip(("rows", "cols", "counts", "f0", "f1"), maps))
@@ -608,7 +652,7 @@ class LynxTSR(nn.Module):
         labels do not hold: it is left out.
 
         Args:
-            x: the normalized canvases (B, 3, 488, 488)
+            x: the normalized canvases (B, 3, H, W)
             maps: the model's maps (`_forward_maps`)
             target: per table, {"cells": (N, 4) boxes or (N, 4, 2) corners relative to the canvas, "logic": (N, 4)}
 
@@ -619,7 +663,7 @@ class LynxTSR(nn.Module):
         device = rows.device
         canvases = self._canvases(x)
         extents = self._extents(canvases)
-        targets = [build_target(t, extent) for t, extent in zip(target, extents)]
+        targets = [build_target(t, extent, self.canvas_size) for t, extent in zip(target, extents)]
 
         def stack(key: str) -> torch.Tensor:
             return torch.from_numpy(np.stack([t[key] for t in targets])).to(device=device, dtype=rows.dtype)
@@ -631,7 +675,8 @@ class LynxTSR(nn.Module):
         if zones:
             length = max(j1 - j0 for _, j0, j1 in zones)
             index = torch.tensor(
-                [[b * POSITIONS + min(j, j1 - 1) for j in range(j0, j0 + length)] for b, j0, j1 in zones], device=device
+                [[b * rows.shape[1] + min(j, j1 - 1) for j in range(j0, j0 + length)] for b, j0, j1 in zones],
+                device=device,
             )
             picked = rows.reshape(-1)[index]
             # Two symbols per position: the blank (no separator) and the separator
@@ -657,7 +702,7 @@ class LynxTSR(nn.Module):
         merger_losses = []
         for idx, (canvas, tgt) in enumerate(zip(canvases, targets)):
             xe, ye = self.postprocessor.cuts(rows_[idx], cols_[idx], int(counts_[idx].argmax()), canvas, tgt["extent"])
-            if (len(ye) - 1) * (len(xe) - 1) > MAX_CELLS:
+            if (len(ye) - 1) * (len(xe) - 1) > self.max_cells:
                 continue
             codes, row_labels = merger_labels(xe, ye, tgt)
             if not (codes >= 0).any():
@@ -686,12 +731,16 @@ def _lynxtsr(
     pretrained_backbone: bool = False,
     **kwargs: Any,
 ) -> LynxTSR:
+    # The canvas (e.g. that of a model trained at another size, passed by `from_hub`): the weights do not depend on it
+    input_shape = tuple(kwargs.pop("input_shape", default_cfgs[arch]["input_shape"]))
+    if len(input_shape) != 3 or any(size < 2 * NECK_STRIDES[-1] or size % STEP for size in input_shape[1:]):
+        raise ValueError(f"{arch} needs an even canvas of at least {2 * NECK_STRIDES[-1]} pixels, got {input_shape}")
     pretrained_backbone = pretrained_backbone and not pretrained
     backbone = backbone_fn(pretrained_backbone)
     # The stem and the 4 stages
     feat_extractor = IntermediateLayerGetter(backbone, {str(idx): str(idx) for idx in range(5)})
 
-    model = LynxTSR(feat_extractor, cfg=default_cfgs[arch], **kwargs)
+    model = LynxTSR(feat_extractor, cfg={**default_cfgs[arch], "input_shape": input_shape}, **kwargs)
     # Load pretrained parameters
     if pretrained:
         model.from_pretrained(default_cfgs[arch]["url"], ignore_keys=None)
@@ -701,16 +750,17 @@ def _lynxtsr(
 
 def lynxtsr(pretrained: bool = False, **kwargs: Any) -> LynxTSR:
     """LynxTSR from `"LynxTSR: An 11.9M-Parameter Table Structure Recognizer That Holds Up Away From Its Training Data"
-    <https://github.com/torvexlabs/lynxtsr>`_, with a PP-LCNet x1.0 backbone, matching the released model.
+    <https://github.com/torvexlabs/lynxtsr>`_, with a PP-LCNet x1.0 backbone, as released by its authors.
 
     >>> import torch
     >>> from doctr.models import lynxtsr
     >>> model = lynxtsr(pretrained=False)
-    >>> out = model(torch.rand((1, 3, 488, 488), dtype=torch.float32), return_preds=True)
+    >>> out = model(torch.rand((1, 3, 640, 640), dtype=torch.float32), return_preds=True)
 
     Args:
         pretrained: boolean, True if model is pretrained
-        **kwargs: keyword arguments of the LynxTSR architecture
+        **kwargs: keyword arguments of the LynxTSR architecture, e.g. `input_shape` (3, H, W) for another (even)
+            canvas than the 640 x 640 one of the pretrained weights, which load at any canvas size
 
     Returns:
         A LynxTSR model with a PP-LCNet x1.0 backbone

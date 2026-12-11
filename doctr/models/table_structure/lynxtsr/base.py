@@ -14,10 +14,7 @@ import numpy as np
 
 __all__ = ["LynxTSRPostProcessor"]
 
-CANVAS = 488.0  # the canvas is 488 x 488 pixels
-POS = 244  # the splitter scores 244 positions along each axis
-BAND = CANVAS / POS  # one position = 2 canvas pixels
-MAX_CELLS = 64 * 40  # the merger reads up to 2,560 cells; a larger grid is returned unmerged
+STEP = 2  # the splitter scores one position every 2 canvas pixels along each axis
 GAP_GUARD = 0.75  # an empty strip this wide (of the median column) is a real empty column
 MOVE_WIDTH = 0.6  # an empty gap that can take a cut is this many text lines' heights wide at least
 MOVE_MARGIN = 0.5  # and gives a column this much more text (in lines) than the strip that loses its cut
@@ -31,6 +28,11 @@ MERGE_FRAC = 0.3  # a predicted row or column covering this share of two true on
 # A grid is rows x columns of OTSL classes: a cell starts here, this place belongs to the cell on its left, to the cell
 # above, or to both (inside a cell that spans rows and columns)
 START, LEFT, UP, CROSS = 0, 1, 2, 3
+
+
+def num_positions(size: int) -> int:
+    """The number of positions the splitter scores along an axis of the canvas of this size (in pixels)"""
+    return int(size) // STEP
 
 
 # ---- the splitter's scores -> cuts -----------------------------------------------------------------------------------
@@ -105,12 +107,10 @@ def _one_cut_per_gap(n, sc, runs, order, base, need, has_text) -> list[int]:
     cum = np.concatenate(([0], np.cumsum(has_text))).tolist()
     wide = GAP_GUARD * _median(np.diff([0] + base + [n]))
 
-    def same_gap(a: int, b: int) -> bool:
-        if a > b:
-            a, b = b, a
+    def same_gap(a: int, b: int) -> bool:  # a < b: a kept cut and its neighbour
         if b - a >= wide:
             return False
-        x0, x1 = (a + 1) * 2, min(b * 2, len(has_text))
+        x0, x1 = (a + 1) * STEP, min(b * STEP, len(has_text))
         return not (x1 > x0 and cum[x1] - cum[x0] >= 2)
 
     cuts: list[int] = []
@@ -242,11 +242,11 @@ def _into_empty_gaps(scores, cuts, occ, hgt, crop) -> list[int]:
 
     def is_drawn(q: int) -> bool:
         if q not in known:
-            known[q] = _drawn_at(crop, int(q * BAND + BAND / 2))
+            known[q] = _drawn_at(crop, int(q * STEP + STEP / 2))
         return known[q]
 
     for _ in range(MOVES):
-        px = [0] + [min(int(q * BAND + BAND), width) for q in cuts] + [width]
+        px = [0] + [min(int(q * STEP + STEP), width) for q in cuts] + [width]
         inner = px[1:-1]
         free = [(a, b) for a, b in gaps if bisect_left(inner, a - 1) == bisect_right(inner, b + 1)]
         if not free:
@@ -275,7 +275,7 @@ def _into_empty_gaps(scores, cuts, occ, hgt, crop) -> list[int]:
             j = min(give, key=lambda c: scores[cuts[c]])
             qs = [
                 q
-                for q in range(max(int(np.ceil(best[1] / BAND)), 1), min(int(best[2] // BAND), n - 1))
+                for q in range(max(int(np.ceil(best[1] / STEP)), 1), min(int(best[2] // STEP), n - 1))
                 if q not in cuts
             ]
             if not qs:
@@ -462,7 +462,7 @@ def _table_bands(
     return bands[0], bands[1]
 
 
-def build_target(target: dict[str, Any], extent: tuple[float, float]) -> dict[str, Any]:
+def build_target(target: dict[str, Any], extent: tuple[float, float], canvas_size: tuple[int, int]) -> dict[str, Any]:
     """docTR's labels of one table -> the splitter's targets and what the merger's labels are built from
 
     Each boundary between two rows is a zone: the positions strictly between the bottom of the upper row's cells and the
@@ -473,6 +473,7 @@ def build_target(target: dict[str, Any], extent: tuple[float, float]) -> dict[st
         target: {"cells": (N, 4) boxes or (N, 4, 2) corners relative to the canvas, "logic": (N, 4) start_col, end_col,
             start_row, end_row}
         extent: the picture's height and width on the canvas, in pixels
+        canvas_size: the canvas' height and width, in pixels
 
     Returns:
         the row zones and background, the column points and mask, the picture's extent, the number of columns, the true
@@ -481,17 +482,20 @@ def build_target(target: dict[str, Any], extent: tuple[float, float]) -> dict[st
     cells = np.asarray(target["cells"], dtype=np.float32)
     if cells.ndim == 3:
         cells = np.concatenate([cells.min(axis=1), cells.max(axis=1)], axis=1)
-    boxes = cells.reshape(-1, 4) * CANVAS
+    canvas_h, canvas_w = canvas_size
+    boxes = cells.reshape(-1, 4) * np.array([canvas_w, canvas_h, canvas_w, canvas_h], np.float32)
     logic = np.asarray(target["logic"], dtype=np.int64).reshape(-1, 4)
     # The picture reaches at least as far as its cells (an inverted page has no black padding to read its edge from)
     height = max(extent[0], float(boxes[:, 3].max()) if len(boxes) else 0.0)
     width = max(extent[1], float(boxes[:, 2].max()) if len(boxes) else 0.0)
-    down = min(POS, int(max(1, int(height)) / BAND) + 1)
-    across = min(POS, int(max(1, int(width)) / BAND) + 1)
-    background, col_mask, col_points = np.zeros(POS, np.float32), np.zeros(POS, np.float32), np.zeros(POS, np.float32)
+    n_rows, n_cols = num_positions(canvas_h), num_positions(canvas_w)
+    down = min(n_rows, int(max(1, int(height)) / STEP) + 1)
+    across = min(n_cols, int(max(1, int(width)) / STEP) + 1)
+    background = np.zeros(n_rows, np.float32)
+    col_mask, col_points = np.zeros(n_cols, np.float32), np.zeros(n_cols, np.float32)
     background[:down], col_mask[:across] = 1, 1
     out: dict[str, Any] = {"zones": [], "background": background, "col_points": col_points, "col_mask": col_mask}
-    out["extent"] = (min(height, CANVAS), min(width, CANVAS))
+    out["extent"] = (min(height, float(canvas_h)), min(width, float(canvas_w)))
     out.update(n_cols=1, rows=[], cols=[], occupancy={})
     if len(boxes) == 0:
         return out
@@ -499,20 +503,20 @@ def build_target(target: dict[str, Any], extent: tuple[float, float]) -> dict[st
     rows, cols = _table_bands(boxes, logic, nr, nc)
     for k in range(nr - 1):
         bottom, top = rows[k][1], rows[k + 1][0]
-        jb = int(((bottom + top) / 2 if top > bottom else bottom) / BAND)
-        j0, j1 = (int(bottom / BAND) + 1, int(top / BAND)) if top > bottom else (jb, jb + 1)
+        jb = int(((bottom + top) / 2 if top > bottom else bottom) / STEP)
+        j0, j1 = (int(bottom / STEP) + 1, int(top / STEP)) if top > bottom else (jb, jb + 1)
         if j1 <= j0:
             j0, j1 = jb, jb + 1
         if j1 - j0 > ZONE_CAP:
             j0, j1 = max(j0, jb - ZONE_CAP // 2), min(j1, jb + ZONE_CAP // 2)
-        j0, j1 = max(0, j0), min(POS, j1)
+        j0, j1 = max(0, j0), min(n_rows, j1)
         if j1 > j0:
             out["zones"].append((j0, j1))
             background[j0:j1] = 0
     for k in range(nc - 1):
         right, left = cols[k][1], cols[k + 1][0]
-        j = int(((right + left) / 2 if left > right else right) / BAND)
-        if 0 <= j < POS:
+        j = int(((right + left) / 2 if left > right else right) / STEP)
+        if 0 <= j < n_cols:
             col_points[j] = 1
     occupancy = {}
     for idx, (c0, c1, r0, r1) in enumerate(logic.tolist()):
@@ -599,10 +603,10 @@ class LynxTSRPostProcessor:
         """The column and row edges on the canvas, in pixels
 
         Args:
-            row_scores: the splitter's 244 row scores
-            col_scores: the splitter's 244 column scores
+            row_scores: the splitter's row scores, one per row position
+            col_scores: the splitter's column scores, one per column position
             count: the column-count head's answer
-            canvas: the canvas, (488, 488, 3) uint8 BGR, the picture at its top left
+            canvas: the canvas, (H, W, 3) uint8 BGR, the picture at its top left
             extent: the picture's height and width on the canvas, in pixels (fractional, before rounding down)
 
         Returns:
@@ -610,12 +614,12 @@ class LynxTSRPostProcessor:
         """
         h, w = extent
         hi, wi = max(1, int(h)), max(1, int(w))
-        down, across = min(POS, int(hi / BAND) + 1), min(POS, int(wi / BAND) + 1)
+        down, across = min(len(row_scores), int(hi / STEP) + 1), min(len(col_scores), int(wi / STEP) + 1)
         scores = row_scores.copy()
         scores[down:] = -1e9
         rc = row_cuts(scores)
         cc = column_cuts(col_scores, across, count, text_map(canvas[:hi, :wi]))
-        return [0.0] + [(q + 0.5) * BAND for q in cc] + [w], [0.0] + [(q + 0.5) * BAND for q in rc] + [h]
+        return [0.0] + [(q + 0.5) * STEP for q in cc] + [w], [0.0] + [(q + 0.5) * STEP for q in rc] + [h]
 
     def cells(
         self,
@@ -625,6 +629,7 @@ class LynxTSRPostProcessor:
         xe: list[float],
         ye: list[float],
         cell_probs: np.ndarray | None,
+        canvas_size: tuple[int, int],
     ) -> dict[str, Any]:
         """A printed grid -> the cells: boxes relative to the canvas, scores and logical coordinates
 
@@ -636,6 +641,7 @@ class LynxTSRPostProcessor:
             ye: the row edges on the canvas
             cell_probs: the merger's probability that a cell starts at each place of the splitter's grid (None when the
                 grid was too large for the merger: every place is then its own cell, with a score of 1)
+            canvas_size: the canvas' height and width, in pixels
 
         Returns:
             {"polygons": (N, 4) boxes (x0, y0, x1, y1), or (N, 4, 2) corners (top left, top right, bottom right, bottom
@@ -652,7 +658,7 @@ class LynxTSRPostProcessor:
             [1.0 if cell_probs is None else cell_probs[kept_rows[r], kept_cols[c]] for r, c, _, _ in cells], np.float32
         )
         logical = np.array([[c, c1 - 1, r, r1 - 1] for r, c, r1, c1 in cells], np.int64).reshape(-1, 4)
-        polygons = boxes / CANVAS
+        polygons = boxes / np.array([canvas_size[1], canvas_size[0]] * 2, np.float32)
         if not self.assume_straight_pages:
             x0, y0, x1, y1 = polygons.T
             polygons = np.stack([np.stack(pt, -1) for pt in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], 1).astype(

@@ -289,9 +289,15 @@ def _linknet(
     else:
         kwargs["class_names"] = sorted(kwargs["class_names"])
 
+    # The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration)
+    input_shape = tuple(kwargs.pop("input_shape", default_cfgs[arch]["input_shape"]))
     # Build the model
     # The classes are part of the configuration, so that the model can be rebuilt from it (e.g. by `from_hub`)
-    model = LinkNet(feat_extractor, cfg={**default_cfgs[arch], "class_names": kwargs["class_names"]}, **kwargs)
+    model = LinkNet(
+        feat_extractor,
+        cfg={**default_cfgs[arch], "class_names": kwargs["class_names"], "input_shape": input_shape},
+        **kwargs,
+    )
     # Load pretrained parameters
     if pretrained:
         # The number of class_names is not the same as the number of classes in the pretrained model =>

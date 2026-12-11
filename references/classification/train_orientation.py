@@ -258,7 +258,8 @@ def main(args):
     if device.type == "cuda":
         torch.backends.cudnn.benchmark = True
 
-    input_size = (512, 512) if args.type == "page" else (256, 256)
+    # The input size of the model: by default 512 x 512 for the pages, 256 x 256 for the word crops
+    input_size = tuple(args.input_size) if args.input_size else (512, 512) if args.type == "page" else (256, 256)
 
     # Load val data generator
     st = time.time()
@@ -284,7 +285,9 @@ def main(args):
     batch_transforms = Normalize(mean=(0.694, 0.695, 0.693), std=(0.299, 0.296, 0.301))
 
     # Load doctr model
-    model = classification.__dict__[args.arch](pretrained=args.pretrained, num_classes=len(CLASSES), classes=CLASSES)
+    model = classification.__dict__[args.arch](
+        pretrained=args.pretrained, num_classes=len(CLASSES), classes=CLASSES, input_shape=(3, *input_size)
+    )
 
     # Resume weights
     if isinstance(args.resume, str):
@@ -536,6 +539,14 @@ def parse_args():
     parser.add_argument("--wd", "--weight-decay", default=0, type=float, help="weight decay", dest="weight_decay")
     parser.add_argument("-j", "--workers", type=int, default=None, help="number of workers used for dataloading")
     parser.add_argument("--resume", type=str, default=None, help="Path to your checkpoint")
+    parser.add_argument(
+        "--input_size",
+        type=int,
+        nargs=2,
+        default=None,
+        metavar=("H", "W"),
+        help="input size (H, W) of the model (default: 512 512 for --type page, 256 256 for --type crop)",
+    )
     parser.add_argument("--test-only", dest="test_only", action="store_true", help="Run the validation loop")
     parser.add_argument(
         "--show-samples", dest="show_samples", action="store_true", help="Display unormalized training samples"

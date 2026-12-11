@@ -45,7 +45,7 @@ from utils import (
 # dataset, set in main())
 ATTRIBUTES = FONT_STYLE_ATTRIBUTES
 GROUP_SIZES = [len(classes) for classes in ATTRIBUTES.values()]
-INPUT_SIZE = (64, 256)
+INPUT_SIZE = (64, 256)  # the default input size (H, W) of the model
 # Margin around the word boxes of the OCR predictor, relative to their height: frames them like the training crops
 CROP_MARGIN = 0.15
 
@@ -320,6 +320,7 @@ def mean_f1(metrics: dict) -> float:
 def main(args):
     global AMP_DTYPE, ATTRIBUTES, GROUP_SIZES
     AMP_DTYPE = amp_dtype(args.amp_dtype)
+    input_size = tuple(args.input_size)
     # The font families of the dataset: the other attributes keep their classes
     ATTRIBUTES = {**FONT_STYLE_ATTRIBUTES, "family": load_families([args.train_path, args.val_path])}
     GROUP_SIZES = [len(classes) for classes in ATTRIBUTES.values()]
@@ -349,7 +350,7 @@ def main(args):
     val_set = load_split(
         args.val_path,
         attributes=ATTRIBUTES,
-        img_transforms=T.Resize(INPUT_SIZE, preserve_aspect_ratio=True, symmetric_pad=True),
+        img_transforms=T.Resize(input_size, preserve_aspect_ratio=True, symmetric_pad=True),
     )
     val_loader = DataLoader(
         val_set,
@@ -366,12 +367,11 @@ def main(args):
     batch_transforms = Normalize(mean=(0.694, 0.695, 0.693), std=(0.299, 0.296, 0.301))
 
     # Load doctr model: the logits of every attribute concatenated
+    # The input size is used by `font_style_predictor` to preprocess the crops
     model = classification.__dict__[args.arch](
-        pretrained=args.pretrained, num_classes=sum(GROUP_SIZES), classes=ATTRIBUTES
+        pretrained=args.pretrained, num_classes=sum(GROUP_SIZES), classes=ATTRIBUTES, input_shape=(3, *input_size)
     )
-    # The input size of the model, used by `font_style_predictor` to preprocess the crops, and the margin the OCR
-    # predictor adds around the word boxes to crop them for the model
-    model.cfg["input_shape"] = (3, *INPUT_SIZE)
+    # The margin the OCR predictor adds around the word boxes to crop them for the model
     model.cfg["crop_margin"] = CROP_MARGIN
 
     # Resume weights
@@ -407,7 +407,7 @@ def main(args):
             T.JPEGCompression(quality_range=(35, 90), p=0.3),
             # faint enough to keep the color labels
             T.RandomColorCast(max_gain=0.04, p=0.3),
-            T.Resize(INPUT_SIZE, preserve_aspect_ratio=True, symmetric_pad=True),
+            T.Resize(input_size, preserve_aspect_ratio=True, symmetric_pad=True),
             T.RandomApply(T.GaussianNoise(mean=0.0, std=0.04), 0.1),
             T.RandomApply(T.GaussianBlur(sigma=(0.3, 0.9)), 0.15),
             T.ImageTorchvisionTransform(ColorJitter(brightness=0.15, contrast=0.15)),
@@ -487,7 +487,7 @@ def main(args):
         "weight_decay": args.weight_decay,
         "batch_size": args.batch_size,
         "architecture": args.arch,
-        "input_size": INPUT_SIZE,
+        "input_size": input_size,
         "optimizer": args.optim,
         "framework": "pytorch",
         "attributes": list(ATTRIBUTES),
@@ -500,7 +500,7 @@ def main(args):
     save_run_metadata(
         args.output_dir,
         exp_name,
-        {**config, **run_metadata(args, task="font_style", classes=ATTRIBUTES, input_size=INPUT_SIZE)},
+        {**config, **run_metadata(args, task="font_style", classes=ATTRIBUTES, input_size=input_size)},
     )
 
     global global_step
@@ -651,6 +651,14 @@ def parse_args():
     parser.add_argument("--wd", "--weight-decay", default=0, type=float, help="weight decay", dest="weight_decay")
     parser.add_argument("-j", "--workers", type=int, default=None, help="number of workers used for dataloading")
     parser.add_argument("--resume", type=str, default=None, help="Path to your checkpoint")
+    parser.add_argument(
+        "--input_size",
+        type=int,
+        nargs=2,
+        default=INPUT_SIZE,
+        metavar=("H", "W"),
+        help="input size (H, W) of the model: the word crops are resized to it, keeping their aspect ratio",
+    )
     parser.add_argument("--test-only", dest="test_only", action="store_true", help="Run the validation loop")
     parser.add_argument(
         "--show-samples", dest="show_samples", action="store_true", help="Display unormalized training samples"

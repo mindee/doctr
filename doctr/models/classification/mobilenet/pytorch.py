@@ -102,6 +102,8 @@ def _mobilenet_v3(
     _cfg = deepcopy(default_cfgs[arch])
     _cfg["num_classes"] = kwargs["num_classes"]
     _cfg["classes"] = kwargs["classes"]
+    # The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration)
+    _cfg["input_shape"] = tuple(kwargs.pop("input_shape", _cfg["input_shape"]))
     kwargs.pop("classes")
 
     if arch.startswith("mobilenet_v3_small"):

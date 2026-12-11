@@ -90,6 +90,10 @@ class IDAUp(nn.Module):
             upsample = getattr(self, "up_" + str(i - startp))
             project = getattr(self, "proj_" + str(i - startp))
             layers[i] = upsample(project(layers[i]))
+            # On an input size that is not a multiple of 32, the upsampled map can exceed the finer one by a pixel
+            # (the encoder rounds its sizes up): crop it to the finer map
+            if layers[i].shape[-2:] != layers[i - 1].shape[-2:]:
+                layers[i] = layers[i][..., : layers[i - 1].shape[-2], : layers[i - 1].shape[-1]]
             node = getattr(self, "node_" + str(i - startp))
             layers[i] = node(layers[i - 1] + layers[i])
 
@@ -499,7 +503,9 @@ def _tablecenternet(
     # 4 stages - all starnet variants
     feat_extractor = IntermediateLayerGetter(backbone, {str(idx): str(idx) for idx in range(5)})
 
-    model = TableCenterNet(feat_extractor, cfg=default_cfgs[arch], **kwargs)
+    # The input size the model is trained with (e.g. `from_hub` rebuilds the model with that of its configuration)
+    input_shape = tuple(kwargs.pop("input_shape", default_cfgs[arch]["input_shape"]))
+    model = TableCenterNet(feat_extractor, cfg={**default_cfgs[arch], "input_shape": input_shape}, **kwargs)
     # Load pretrained parameters
     if pretrained:
         model.from_pretrained(default_cfgs[arch]["url"], ignore_keys=None)

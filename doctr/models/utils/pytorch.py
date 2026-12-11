@@ -4,6 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import logging
+import math
 from collections.abc import Iterable
 from contextlib import nullcontext
 from typing import Any, cast
@@ -42,6 +43,46 @@ def _bf16_to_float32(x: torch.Tensor) -> torch.Tensor:
     return x.float() if x.dtype == torch.bfloat16 else x
 
 
+def _patch_grid(num_positions: int, aspect: float) -> tuple[int, int]:
+    """The (height, width) grid of `num_positions` patches whose aspect ratio (height / width) is the closest to
+    `aspect`"""
+    grids = [(height, num_positions // height) for height in range(1, num_positions + 1) if num_positions % height == 0]
+    return min(grids, key=lambda grid: abs(math.log(grid[0] / grid[1]) - math.log(aspect)))
+
+
+def _resize_positional_embeddings(model: nn.Module, state_dict: dict[str, torch.Tensor]) -> None:
+    """Fit the positional embeddings of a checkpoint to the input size of the model, in place: the parameters of a model
+    built for another input size than the checkpoint (e.g. `input_shape` of a ViT, ViTSTR or PARSeq) then load without
+    retraining. The learned embeddings of the patches are resampled to the patch grid of the model (bicubic), and a
+    sinusoidal encoding, a function of the position, is the one of the model.
+
+    Args:
+        model: the model the checkpoint is loaded into
+        state_dict: the parameters of the checkpoint
+    """
+    own = model.state_dict()
+    for key, value in state_dict.items():
+        target = own.get(key)
+        if target is None or target.shape == value.shape or "." not in key:
+            continue
+        module_name, name = key.rsplit(".", 1)
+        module = model.get_submodule(module_name)
+        if name == "pe" and type(module).__name__ == "PositionalEncoding":
+            state_dict[key] = target.clone()
+        elif name in ("positions", "pos_embed") and value.ndim == 3 and value.shape[::2] == target.shape[::2]:
+            num_extra = 1 if getattr(module, "has_cls_token", True) else 0  # the class token comes first
+            new_num = target.shape[1] - num_extra
+            new_grid = tuple(getattr(module, "grid_size", (math.isqrt(new_num), math.isqrt(new_num))))
+            if new_grid[0] * new_grid[1] != new_num:
+                continue
+            old_grid = _patch_grid(value.shape[1] - num_extra, new_grid[0] / new_grid[1])
+            patches = value[:, num_extra:].reshape(1, *old_grid, -1).permute(0, 3, 1, 2)
+            patches = nn.functional.interpolate(patches.float(), size=new_grid, mode="bicubic", align_corners=False)
+            patches = patches.permute(0, 2, 3, 1).reshape(1, new_num, -1).to(value.dtype)
+            state_dict[key] = torch.cat([value[:, :num_extra], patches], dim=1)
+            logger.info(f"{key}: positional embedding resampled from a {old_grid} to a {new_grid} patch grid")
+
+
 def load_pretrained_params(
     model: nn.Module,
     path_or_url: str | None = None,
@@ -73,6 +114,8 @@ def load_pretrained_params(
 
     # Read state_dict
     state_dict = torch.load(archive_path, map_location="cpu", weights_only=True)
+    # A model built for another input size than the checkpoint: fit its positional embeddings
+    _resize_positional_embeddings(model, state_dict)
 
     # Remove weights from the state_dict
     if ignore_keys is not None and len(ignore_keys) > 0:
