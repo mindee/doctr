@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from doctr.models.modules import ChannelLayerNorm
+from doctr.models.modules.transformer import dot_product_attention
 from doctr.models.utils import conv_sequence_pt
 
 __all__ = [
@@ -151,7 +152,7 @@ class LWDETRAttention(nn.Module):
         self,
         hidden_states: torch.Tensor,
         position_embeddings: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> torch.Tensor:
         batch_size, seq_len, _ = hidden_states.shape
 
         if self.training:
@@ -177,11 +178,9 @@ class LWDETRAttention(nn.Module):
         key_states = self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)
         value_states = self.v_proj(hidden_states_original).view(hidden_shape).transpose(1, 2)
 
-        attn_weights = torch.matmul(query_states, key_states.transpose(2, 3)) * self.scaling
-
-        attn_weights = nn.functional.softmax(attn_weights, dim=-1, dtype=torch.float32).to(query_states.dtype)
-        attn_weights = nn.functional.dropout(attn_weights, p=self.dropout, training=self.training)
-        attn_output = torch.matmul(attn_weights, value_states)
+        attn_output = dot_product_attention(
+            query_states, key_states, value_states, self.scaling, dropout_p=self.dropout if self.training else 0.0
+        )
         attn_output = attn_output.transpose(1, 2).contiguous()
 
         attn_output = attn_output.reshape(*attention_input_shape, -1).contiguous()
@@ -190,7 +189,7 @@ class LWDETRAttention(nn.Module):
         if self.training:
             attn_output = torch.cat(torch.split(attn_output, batch_size, dim=0), dim=1)
 
-        return attn_output, attn_weights
+        return attn_output
 
 
 class MultiScaleDeformableAttention(nn.Module):
@@ -417,9 +416,7 @@ class LWDETRDecoderLayer(nn.Module):
         encoder_hidden_states: torch.Tensor | None = None,
         encoder_attention_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        self_attention_output, self_attn_weights = self.self_attn(
-            hidden_states, position_embeddings=position_embeddings
-        )
+        self_attention_output = self.self_attn(hidden_states, position_embeddings=position_embeddings)
 
         self_attention_output = F.dropout(self_attention_output, p=self.dropout, training=self.training)
         hidden_states = hidden_states + self_attention_output

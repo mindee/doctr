@@ -7,7 +7,7 @@ import torch
 import torch.nn as nn
 
 from doctr.models.modules.layers import DropPath
-from doctr.models.modules.transformer import PositionwiseFeedForward
+from doctr.models.modules.transformer import PositionwiseFeedForward, dot_product_attention
 from doctr.models.utils import conv_sequence_pt
 
 __all__ = [
@@ -130,13 +130,10 @@ class Attention(nn.Module):
         """
         _, n, c = x.shape
         qkv = self.qkv(x).reshape((-1, n, 3, self.num_heads, c // self.num_heads)).permute((2, 0, 3, 1, 4))
-        q, k, v = qkv[0] * self.scale, qkv[1], qkv[2]
-
-        attn = q.matmul(k.permute((0, 1, 3, 2)))
-        attn = nn.functional.softmax(attn, dim=-1)
-        attn = self.attn_drop(attn)
-
-        x = attn.matmul(v).permute((0, 2, 1, 3)).contiguous().reshape((-1, n, c))
+        x = dot_product_attention(
+            qkv[0], qkv[1], qkv[2], self.scale, dropout_p=self.attn_drop.p if self.training else 0.0
+        )
+        x = x.permute((0, 2, 1, 3)).contiguous().reshape((-1, n, c))
         x = self.proj(x)
         x = self.proj_drop(x)
         return x
@@ -272,10 +269,10 @@ class OverlappedSpatialReductionAttention(nn.Module):
         k = k.reshape(b, self.num_heads, c // self.num_heads, -1)
         v = v.reshape(b, self.num_heads, c // self.num_heads, -1).transpose(-1, -2)
 
-        attn = (q @ k) * self.scale
-        attn = torch.softmax(attn, dim=-1)
-        attn = self.attn_drop(attn)
-        x = (attn @ v).transpose(-1, -2).reshape(b, c, -1)
+        x = dot_product_attention(
+            q, k.transpose(-1, -2), v, self.scale, dropout_p=self.attn_drop.p if self.training else 0.0
+        )
+        x = x.transpose(-1, -2).reshape(b, c, -1)
         x = x.permute(0, 2, 1)
         return x
 
@@ -530,12 +527,8 @@ class LePEAttention(nn.Module):
         k = self.im2cswin(k, size)
         v, lepe = self.get_lepe(v, size)
 
-        q = q * self.scale
-        attn = q @ k.transpose(-2, -1)  # (b', head, n_window, n_window)
-        attn = nn.functional.softmax(attn, dim=-1)
-        attn = self.attn_drop(attn)
-
-        x = (attn @ v) + lepe
+        x = dot_product_attention(q, k, v, self.scale, dropout_p=self.attn_drop.p if self.training else 0.0)
+        x = x + lepe
         x = x.transpose(1, 2).reshape(-1, h_sp * w_sp, c)
         # Window2Img
         x = self.windows2img(x, h_sp, w_sp, h, w).view(b, -1, c)
