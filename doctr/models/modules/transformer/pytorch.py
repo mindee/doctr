@@ -14,7 +14,18 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-__all__ = ["Decoder", "PositionalEncoding", "EncoderBlock", "MultiHeadAttention", "PositionwiseFeedForward"]
+__all__ = [
+    "Decoder",
+    "PositionalEncoding",
+    "EncoderBlock",
+    "MultiHeadAttention",
+    "PositionwiseFeedForward",
+    "dot_product_attention",
+]
+
+# Below this size of the attention weights (query length x key length) the fused kernels of PyTorch are slower than two
+# matmuls and a softmax, and in training need more memory (e.g. the 8-token windows of ViP)
+FUSED_ATTENTION_MIN_SIZE = 4096
 
 
 class PositionalEncoding(nn.Module):
@@ -65,6 +76,40 @@ def scaled_dot_product_attention(
     # NOTE: the boolean mask is derived with an int comparison, to ensure the ONNX compatibility
     attn_mask = None if mask is None else mask != 0
     return F.scaled_dot_product_attention(query, key, value, attn_mask=attn_mask), None
+
+
+def dot_product_attention(
+    query: torch.Tensor,
+    key: torch.Tensor,
+    value: torch.Tensor,
+    scale: float,
+    attn_mask: torch.Tensor | None = None,
+    dropout_p: float = 0.0,
+) -> torch.Tensor:
+    """Scaled dot-product attention: with the fused kernels of PyTorch (the attention weights are not materialized) from
+    `FUSED_ATTENTION_MIN_SIZE` attention weights per head on, else with explicit attention weights (faster below). An
+    ONNX export keeps the explicit attention weights: ONNX Runtime has no fused kernel for them below opset 23, and the
+    decomposition of the fused attention is slower.
+
+    Args:
+        query: queries of shape (*, L, E)
+        key: keys of shape (*, S, E)
+        value: values of shape (*, S, E)
+        scale: scaling factor of the attention scores
+        attn_mask: optional boolean mask broadcastable to (*, L, S), True on the keys a query attends to
+        dropout_p: dropout probability of the attention weights
+
+    Returns:
+        the attention output of shape (*, L, E)
+    """
+    exporting = torch.onnx.is_in_onnx_export() or torch.compiler.is_exporting()
+    if query.shape[-2] * key.shape[-2] >= FUSED_ATTENTION_MIN_SIZE and not exporting:
+        return F.scaled_dot_product_attention(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, scale=scale)
+    attn = (query * scale) @ key.transpose(-2, -1)
+    if attn_mask is not None:
+        attn = attn.masked_fill(~attn_mask, float("-inf"))
+    attn = F.dropout(attn.softmax(dim=-1), p=dropout_p, training=dropout_p > 0)
+    return attn @ value
 
 
 class PositionwiseFeedForward(nn.Sequential):
