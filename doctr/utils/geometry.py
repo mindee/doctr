@@ -97,6 +97,8 @@ def order_points(pts: np.ndarray) -> np.ndarray:
 
         # ensure order is TL, TR, BR, BL (clockwise)
         def area(poly):
+            # Compute in floating point: integer products overflow their dtype (e.g. int16 beyond 181 px)
+            poly = poly.astype(np.result_type(poly.dtype, np.float32))
             return 0.5 * np.sum(poly[:, 0] * np.roll(poly[:, 1], -1) - poly[:, 1] * np.roll(poly[:, 0], -1))
 
         if area(pts) < 0:

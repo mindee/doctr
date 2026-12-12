@@ -53,6 +53,12 @@ def test_order_points():
     assert out_float.dtype == quad_float.dtype
     assert np.allclose(out_float, expected_quad)
 
+    # int16 area overflow
+    quad_int16 = np.array([[400, 450], [100, 100], [100, 420], [400, 130]], dtype=np.int16)
+    out_int16 = geometry.order_points(quad_int16)
+    assert out_int16.dtype == np.int16
+    assert np.all(out_int16 == np.array([[100, 100], [400, 130], [400, 450], [100, 420]]))
+
     with pytest.raises(ValueError):
         geometry.order_points(np.array([1, 2, 3]))  # wrong shape
 
