@@ -8,7 +8,7 @@ from functools import lru_cache
 
 __all__ = ["visual_text"]
 
-_ZWNJ, _ZWJ, _TATWEEL, _LAM = "\u200c", "\u200d", "\u0640", "\u0644"
+_ZWNJ, _ZWJ, _TATWEEL, _LAM, _HAMZA = "\u200c", "\u200d", "\u0640", "\u0644", "\u0621"
 _ALEFS = "آأإا"
 _FORMS = ("<isolated>", "<final>", "<initial>", "<medial>")
 _MIRRORED = dict(zip("()[]{}<>«»‹›", ")(][}{><»«›‹"))
@@ -55,7 +55,8 @@ def _joining_type(char: str) -> str:
     if char != _ZWNJ and unicodedata.category(char) in ("Mn", "Me", "Cf"):
         return "T"
     forms = _arabic_forms()[0].get(char)
-    if not forms:
+    # the hamza has an isolated form only: it joins neither side, so the letter before it ends the word
+    if not forms or char == _HAMZA:
         return "U"
     return "D" if "initial" in forms or "medial" in forms else "R"
 
