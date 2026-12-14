@@ -13,6 +13,10 @@ from doctr.utils.shaping import visual_text
         # lam-alef ligatures, alone and joined to the letter before
         ("لا", "ﻻ", "ال"),
         ("السلام", "ﻡﻼﺴﻟﺍ", "مالسلا"),
+        # the hamza does not join the letter before it, which takes its final or isolated form
+        ("شيء", "ءﻲﺷ", "ءيش"),
+        ("بطء", "ءﻂﺑ", "ءطب"),
+        ("سماء", "ءﺎﻤﺳ", "ءامس"),
         # ZWNJ breaks the join and is not drawn
         ("می‌خواهم", "ﻢﻫﺍﻮﺧﯽﻣ", "مهاوخیم"),
         # numbers keep their order and brackets are mirrored
