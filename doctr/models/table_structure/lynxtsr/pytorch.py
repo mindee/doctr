@@ -18,6 +18,7 @@ from torchvision.models._utils import IntermediateLayerGetter
 from torchvision.ops import roi_align
 
 from ...classification import pplcnet_x1_0
+from ...modules.transformer import dot_product_attention
 from ...utils import conv_sequence_pt, load_pretrained_params
 from .base import START, STEP, LynxTSRPostProcessor, build_target, cell_boxes, merger_labels, num_positions, printer
 
@@ -244,8 +245,8 @@ class _MultiHeadAttention(nn.Module):
             proj(x).reshape(b, length, self.num_heads, d // self.num_heads).transpose(1, 2)
             for proj in (self.q_proj, self.k_proj, self.v_proj)
         )
-        weights = torch.softmax((q * self.scale) @ k.transpose(-1, -2), -1)
-        return self.out_proj((weights @ v).transpose(1, 2).reshape(b, length, d))
+        x = dot_product_attention(q, k, v, self.scale)
+        return self.out_proj(x.transpose(1, 2).reshape(b, length, d))
 
 
 class _EncoderLayer(nn.Module):

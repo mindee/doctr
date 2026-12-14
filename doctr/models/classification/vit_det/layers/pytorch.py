@@ -8,6 +8,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from doctr.models.modules import DropPath
+from doctr.models.modules.transformer import dot_product_attention
 
 __all__ = ["PatchEmbed", "MLP", "AttentionWithCAE", "WindowedCAETransformerBlock"]
 
@@ -114,14 +115,11 @@ class AttentionWithCAE(nn.Module):
         qkv = qkv.view(B, N, 3, self.num_heads, self.head_dim)
         q, k, v = qkv.permute(2, 0, 3, 1, 4)
 
-        # Attention
-        attn = (q * self.scale) @ k.transpose(-2, -1)
-
-        if mask is not None:
-            attn = attn.masked_fill(mask.view(B, 1, 1, N).expand_as(attn), float("-inf"))
-
-        attn = attn.softmax(dim=-1)
-        x = (attn @ v).transpose(1, 2).reshape(B, N, C)
+        # Attention: the (N, N) attention weights of the global blocks are not materialized (fused kernels of PyTorch)
+        # `mask` is True on the masked keys, `attn_mask` True on the keys to attend to
+        attn_mask = None if mask is None else ~mask.view(B, 1, 1, N)
+        x = dot_product_attention(q, k, v, self.scale, attn_mask=attn_mask)
+        x = x.transpose(1, 2).reshape(B, N, C)
         return self.proj(x)
 
 

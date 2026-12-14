@@ -48,6 +48,10 @@ class AdaptiveAvgPool2d(nn.Module):
         H_out, W_out = self.output_size
         N, C, H, W = x.shape
 
+        if H % H_out == 0 and W % W_out == 0:
+            # Windows of a single size: one mean over the windows instead of one per output position
+            return x.reshape(-1, C, H_out, H // H_out, W_out, W // W_out).mean(dim=(3, 5))
+
         out = torch.empty((N, C, H_out, W_out), device=x.device, dtype=x.dtype)
         for oh in range(H_out):
             start_h = (oh * H) // H_out
@@ -126,15 +130,20 @@ def _deform_conv2d(
     base_x = (torch.arange(wo, device=x.device, dtype=x.dtype) * sw - pw).view(1, 1, wo)
     norm_y, norm_x = max(h - 1, 1), max(w - 1, 1)
 
+    # The sampling grids of every kernel position k = kh_i * Kw + kw_i at once, normalized to [-1, 1] for grid_sample
+    # with align_corners=True (zero padding out of bounds): (N, Kh * Kw, Ho, Wo, 2)
+    k_y = (torch.arange(kh, device=x.device, dtype=x.dtype) * dh).repeat_interleave(kw).view(1, kh * kw, 1, 1)
+    k_x = (torch.arange(kw, device=x.device, dtype=x.dtype) * dw).repeat(kh).view(1, kh * kw, 1, 1)
+    sample_y = base_y.unsqueeze(1) + k_y + offset[:, 0::2]
+    sample_x = base_x.unsqueeze(1) + k_x + offset[:, 1::2]
+    grid = torch.stack((2.0 * sample_x / norm_x - 1.0, 2.0 * sample_y / norm_y - 1.0), dim=-1)
+
+    # One sampling per kernel position: a single sampling of all of them would hold Kh * Kw sampled maps at once
     out = x.new_zeros((x.shape[0], cout, ho, wo))
     for kh_i in range(kh):
         for kw_i in range(kw):
             k = kh_i * kw + kw_i
-            sample_y = base_y + kh_i * dh + offset[:, 2 * k, :, :]
-            sample_x = base_x + kw_i * dw + offset[:, 2 * k + 1, :, :]
-            # Normalize to [-1, 1] for grid_sample with align_corners=True (zero padding out of bounds)
-            grid = torch.stack((2.0 * sample_x / norm_x - 1.0, 2.0 * sample_y / norm_y - 1.0), dim=-1)
-            sampled = F.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+            sampled = F.grid_sample(x, grid[:, k], mode="bilinear", padding_mode="zeros", align_corners=True)
             sampled = sampled * mask[:, k : k + 1, :, :]
             out = out + F.conv2d(sampled, weight[:, :, kh_i, kw_i].unsqueeze(-1).unsqueeze(-1))
     return out + bias.view(1, -1, 1, 1)
