@@ -476,6 +476,66 @@ def test_random_crop(target):
     assert np.allclose(sample.target, rel_target)
 
 
+def test_random_crop_min_visible():
+    cropper = RandomCrop(scale=(0.3, 0.6), ratio=(0.75, 1.33), min_visible=0.9)
+    assert repr(cropper) == "RandomCrop(scale=(0.3, 0.6), ratio=(0.75, 1.33), min_visible=0.9, max_tries=10)"
+    with pytest.raises(ValueError):
+        RandomCrop(min_visible=0.4)
+
+    img = torch.rand((3, 100, 200), dtype=torch.float32)
+    mask = torch.ones((100, 200), dtype=torch.bool)
+    boxes = np.array([[0.05, 0.05, 0.2, 0.15], [0.6, 0.7, 0.9, 0.8], [0.3, 0.4, 0.35, 0.45]], dtype=np.float32)
+    polys = np.array([[[0.5, 0.1], [0.7, 0.1], [0.7, 0.2], [0.5, 0.2]]], dtype=np.float32)
+    for seed in range(30):
+        random.seed(seed)
+        out = cropper(Sample(image=img, mask=mask, target={"text": boxes.copy(), "table": polys.copy()}))
+        h, w = out.image.shape[-2:]
+        assert out.mask.shape == (h, w)
+        if (h, w) == (100, 200):
+            continue
+        # Find the crop back from the image content, then check that every kept box is the same region
+        flat = img[0].reshape(-1)
+        idx = int(torch.nonzero(flat == out.image[0, 0, 0])[0])
+        y0, x0 = divmod(idx, 200)
+        for name, geoms in (("text", boxes), ("table", polys)):
+            bounds = RandomCrop._bounds(geoms)
+            crop = np.array([x0 / 200, y0 / 100, (x0 + w) / 200, (y0 + h) / 100], dtype=np.float32)
+            visible = RandomCrop._visible(bounds, tuple(crop))
+            # No region was cut in half
+            assert np.all((visible >= 0.9 - 1e-5) | (visible <= 0.1 + 1e-5))
+            assert len(out.target[name]) == int((visible > 0.1).sum())
+            kept = geoms[visible > 0.1]
+            if geoms.ndim == 2:
+                expected = np.clip((kept - [crop[0], crop[1]] * 2) / ([crop[2] - crop[0], crop[3] - crop[1]] * 2), 0, 1)
+            else:
+                expected = np.clip((kept - crop[:2]) / (crop[2:] - crop[:2]), 0, 1)
+            assert np.allclose(out.target[name], expected, atol=1e-5)
+
+    # A region filling the image can not be kept by a smaller crop: the sample is returned unchanged
+    full = np.array([[0.0, 0.0, 1.0, 1.0]], dtype=np.float32)
+    out = cropper(Sample(image=img, target=full.copy()))
+    assert out.image.shape == img.shape
+    assert np.array_equal(out.target, full)
+
+    # A crop of the whole image keeps everything
+    out = RandomCrop(scale=(1.0, 1.0), ratio=(1.0, 1.0), min_visible=0.9)(
+        Sample(image=img, target={"text": boxes.copy()})
+    )
+    assert out.image.shape == img.shape
+    assert np.allclose(out.target["text"], boxes)
+
+    # No target, empty target
+    out = cropper(Sample(image=img))
+    assert out.target is None
+    assert out.image.shape[-1] * out.image.shape[-2] <= 0.65 * 100 * 200
+    out = cropper(Sample(image=img, target={"text": np.zeros((0, 4), dtype=np.float32)}))
+    assert out.target["text"].shape == (0, 4)
+
+    # Absolute coordinates are rejected
+    with pytest.raises(ValueError):
+        cropper(Sample(image=img, target=boxes * 100))
+
+
 @pytest.mark.parametrize(
     "input_dtype, input_size",
     [

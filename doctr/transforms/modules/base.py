@@ -6,7 +6,7 @@
 import math
 import random
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -273,14 +273,99 @@ class RandomCrop(NestedObject):
     Args:
         scale: tuple of floats, relative (min_area, max_area) of the crop
         ratio: tuple of float, relative (min_ratio, max_ratio) where ratio = h/w
+        min_visible: if set, only crop without cutting boxes in half (e.g. layout regions): every box must be at least
+            this much inside the crop (clipped) or at most `1 - min_visible` (removed). The sample is left unchanged if
+            none of `max_tries` crops qualifies. Requires relative coordinates.
+        max_tries: number of crops to draw when `min_visible` is set
     """
 
-    def __init__(self, scale: tuple[float, float] = (0.08, 1.0), ratio: tuple[float, float] = (0.75, 1.33)) -> None:
+    def __init__(
+        self,
+        scale: tuple[float, float] = (0.08, 1.0),
+        ratio: tuple[float, float] = (0.75, 1.33),
+        min_visible: float | None = None,
+        max_tries: int = 10,
+    ) -> None:
+        if min_visible is not None and not 0.5 < min_visible <= 1:
+            raise ValueError("`min_visible` must be in (0.5, 1]")
         self.scale = scale
         self.ratio = ratio
+        self.min_visible = min_visible
+        self.max_tries = max_tries
 
     def extra_repr(self) -> str:
-        return f"scale={self.scale}, ratio={self.ratio}"
+        _repr = f"scale={self.scale}, ratio={self.ratio}"
+        if self.min_visible is not None:
+            _repr += f", min_visible={self.min_visible}, max_tries={self.max_tries}"
+        return _repr
+
+    def _draw_crop_box(self, h: int, w: int) -> tuple[float, float, float, float]:
+        scale = random.uniform(self.scale[0], self.scale[1])
+        ratio = random.uniform(self.ratio[0], self.ratio[1])
+
+        crop_area = scale * w * h
+        aspect_ratio = ratio * (w / h)
+
+        crop_w = min(int(round(math.sqrt(crop_area * aspect_ratio))), w)
+        crop_h = min(int(round(math.sqrt(crop_area / aspect_ratio))), h)
+
+        x = random.randint(0, w - crop_w)
+        y = random.randint(0, h - crop_h)
+
+        return (x / w, y / h, (x + crop_w) / w, (y + crop_h) / h)
+
+    @staticmethod
+    def _bounds(geoms: np.ndarray) -> np.ndarray:
+        """(N, 4) bounds of boxes (N, 4) or polygons (N, 4, 2)"""
+        return np.concatenate([geoms.min(axis=1), geoms.max(axis=1)], axis=1) if geoms.ndim == 3 else geoms
+
+    @staticmethod
+    def _visible(boxes: np.ndarray, crop_box: tuple[float, float, float, float]) -> np.ndarray:
+        """Fraction of each box inside the crop (a box of zero width or height counts by its length)"""
+        w = np.maximum(boxes[:, 2] - boxes[:, 0], 1e-6)
+        h = np.maximum(boxes[:, 3] - boxes[:, 1], 1e-6)
+        inter_w = np.clip(np.minimum(boxes[:, 2], crop_box[2]) - np.maximum(boxes[:, 0], crop_box[0]), 0, None)
+        inter_h = np.clip(np.minimum(boxes[:, 3], crop_box[3]) - np.maximum(boxes[:, 1], crop_box[1]), 0, None)
+        return np.minimum(inter_w, w) / w * np.minimum(inter_h, h) / h
+
+    def _crop_kept(self, geoms: np.ndarray, crop_box: tuple[float, float, float, float]) -> np.ndarray:
+        """Remove the boxes outside the crop and map the others into it"""
+        if len(geoms) == 0:
+            return geoms.copy()
+        kept = geoms[self._visible(self._bounds(geoms), crop_box) > 1 - cast(float, self.min_visible)]
+        offset = np.array(crop_box[:2], dtype=np.float32)
+        size = np.array(crop_box[2:], dtype=np.float32) - offset
+        if kept.ndim == 2:
+            offset, size = np.tile(offset, 2), np.tile(size, 2)
+        return np.clip((kept - offset) / size, 0, 1).astype(geoms.dtype)
+
+    def _region_safe_crop(self, sample: Sample) -> Sample:
+        target = sample.target
+        if target is None:
+            arrays = []
+        elif isinstance(target, dict):
+            arrays = list(target.values())
+        else:
+            arrays = [target]
+        if any(arr.size and arr.max() > 1 for arr in arrays):
+            raise ValueError("`min_visible` requires relative coordinates")
+        boxes = np.concatenate([self._bounds(arr) for arr in arrays] or [np.zeros((0, 4))], axis=0)
+
+        h, w = sample.image.shape[-2:]
+        for _ in range(self.max_tries):
+            crop_box = self._draw_crop_box(h, w)
+            visible = self._visible(boxes, crop_box)
+            if np.all((visible >= cast(float, self.min_visible)) | (visible <= 1 - cast(float, self.min_visible))):
+                break
+        else:
+            return sample
+
+        if isinstance(target, dict):
+            target = {key: self._crop_kept(value, crop_box) for key, value in target.items()}
+        elif target is not None:
+            target = self._crop_kept(target, crop_box)
+        mask = self._crop_image_only(sample.mask, crop_box) if sample.mask is not None else None
+        return sample.replace(image=self._crop_image_only(sample.image, crop_box), mask=mask, target=target)
 
     def _crop_image_only(self, img: Any, crop_box: tuple[float, float, float, float]) -> Any:
         dummy_box = np.array([[0, 0, 1, 1]], dtype=np.float32)
@@ -328,33 +413,14 @@ class RandomCrop(NestedObject):
         return cropped_img, np.clip(crop_boxes, 0, 1)
 
     def __call__(self, sample: Sample) -> Sample:
-        scale = random.uniform(self.scale[0], self.scale[1])
-        ratio = random.uniform(self.ratio[0], self.ratio[1])
+        if self.min_visible is not None:
+            return self._region_safe_crop(sample)
 
         img = sample.image
         target = sample.target
         mask = sample.mask
 
-        h, w = img.shape[-2:]
-
-        crop_area = scale * w * h
-        aspect_ratio = ratio * (w / h)
-
-        crop_w = int(round(math.sqrt(crop_area * aspect_ratio)))
-        crop_h = int(round(math.sqrt(crop_area / aspect_ratio)))
-
-        crop_w = min(crop_w, w)
-        crop_h = min(crop_h, h)
-
-        x = random.randint(0, w - crop_w)
-        y = random.randint(0, h - crop_h)
-
-        crop_box = (
-            x / w,
-            y / h,
-            (x + crop_w) / w,
-            (y + crop_h) / h,
-        )
+        crop_box = self._draw_crop_box(*img.shape[-2:])
 
         if target is None:
             r_img = self._crop_image_only(img, crop_box)

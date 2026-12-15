@@ -6,9 +6,11 @@
 import datetime
 import hashlib
 import logging
+import math
 import multiprocessing
 import os
 import time
+from collections import Counter
 
 import numpy as np
 import torch
@@ -24,9 +26,9 @@ from torch.optim.lr_scheduler import (
     PolynomialLR,
     SequentialLR,
 )
-from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
+from torch.utils.data import DataLoader, RandomSampler, SequentialSampler, WeightedRandomSampler
 from torch.utils.data.distributed import DistributedSampler
-from torchvision.transforms.v2 import Compose, Normalize, RandomGrayscale, RandomPhotometricDistort
+from torchvision.transforms.v2 import Normalize, RandomGrayscale, RandomPhotometricDistort
 
 if os.getenv("TQDM_SLACK_TOKEN") and os.getenv("TQDM_SLACK_CHANNEL"):
     from tqdm.contrib.slack import tqdm
@@ -65,9 +67,52 @@ def _scaler():
     return torch.amp.GradScaler("cuda", enabled=AMP_DTYPE == torch.float16)
 
 
-def identity(x):
-    """No-op augmentation."""
-    return x
+def train_transforms(input_size: int, rotation: bool = False) -> T.SampleCompose:
+    """Augmentations of the training pages, applied to the page fitted to (S, S) and padded at the end.
+
+    Args:
+        input_size: side S of the square model input
+        rotation: whether the model predicts rotated boxes (polygons): rotate the pages by up to 90 degrees
+    """
+    size = (input_size, input_size)
+    return T.SampleCompose([
+        # Crop on the full page, without cutting a layout region in half
+        T.RandomApply(T.RandomCrop(scale=(0.4, 1.0), ratio=(0.75, 1.33), min_visible=0.9), 0.2),
+        # Fit the page into (S, S) without padding: the augmentations work at the scale the model sees
+        T.Resize(size, preserve_aspect_ratio=True, pad=False),
+        # A page smaller in the frame (a receipt or a photographed page): margins of its background color
+        T.RandomPad(max_ratio=0.3, p=0.1),
+        # Colors
+        T.RandomApply(T.ColorInversion(), 0.05),
+        T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
+        T.RandomColorCast(max_gain=0.1, p=0.2),
+        T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
+        # Light
+        T.RandomApply(T.RandomLighting((0.1, 0.3)), 0.15),
+        T.RandomApply(T.RandomShadow((0.2, 0.6)), 0.2),
+        T.RandomApply(T.RandomGlare((0.1, 0.4)), 0.05),
+        # Geometry: a photographed or skewed page. Axis-aligned boxes become the bounds of the moved corners, so the
+        # distortions stay small
+        T.RandomApply(T.RandomPerspective(distortion=0.05), 0.1),
+        *(
+            [T.RandomApply(T.RandomRotate(90, expand=True), 0.5)]
+            if rotation
+            else [T.RandomApply(T.RandomRotate(2, expand=True), 0.1)]
+        ),
+        # One degradation at most
+        T.RandomApply(
+            T.OneOf([
+                T.GaussianBlur(sigma=(0.3, 1.0)),
+                T.GaussianNoise(mean=0, std=0.04),
+                T.JPEGCompression(quality_range=(30, 80), p=1),
+            ]),
+            0.25,
+        ),
+        # A page scanned or rendered at low resolution, upscaled back to the input size by the final resize
+        T.RandomLowResolution(height_range=(input_size // 2, 7 * input_size // 8), p=0.1),
+        # Important to return padding masks for layout models
+        T.Resize(size, preserve_aspect_ratio=True, symmetric_pad=True, return_padding_mask=True),
+    ])
 
 
 def record_lr(
@@ -141,6 +186,15 @@ def record_lr(
             break
 
     return lr_recorder[: len(loss_recorder)], loss_recorder
+
+
+def repeat_factors(data, thresh):
+    """Repeat factor of every image (LVIS): r_c = max(1, sqrt(thresh / f_c)), with f_c the fraction of images that
+    contain class c. An image takes the largest r_c of its classes, a page without regions keeps 1."""
+    classes_per_img = [set(classes) for _, (_, classes) in data]
+    freq = Counter(c for classes in classes_per_img for c in classes)
+    factor = {c: max(1.0, math.sqrt(thresh / (n / len(data)))) for c, n in freq.items()}
+    return [max((factor[c] for c in classes), default=1.0) for classes in classes_per_img]
 
 
 def fit_one_epoch(model, train_loader, batch_transforms, optimizer, scheduler, amp=False, log=None, rank=0):
@@ -255,6 +309,8 @@ def main(args):
     # variable is set by torchrun
     world_size = int(os.environ.get("WORLD_SIZE", 1))
     distributed = world_size > 1
+    if distributed and args.rfs_thresh > 0:
+        raise ValueError("--rfs-thresh is not supported with distributed training")
 
     # GPU setup
     if distributed:
@@ -409,70 +465,19 @@ def main(args):
         return
 
     st = time.time()
-    # Augmentations
-    # Image augmentations
-    img_transforms = T.OneOf([
-        Compose([
-            T.RandomApply(T.ColorInversion(), 0.3),
-            T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.2),
-        ]),
-        Compose([
-            T.RandomApply(T.RandomShadow(), 0.3),
-            T.RandomApply(T.GaussianNoise(), 0.1),
-            T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.3),
-            T.ImageTorchvisionTransform(RandomGrayscale(p=0.15)),
-        ]),
-        T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.3)),
-        identity,  # Identity no transformation
-    ])
-    # Image + target augmentations
-    sample_transforms = T.SampleCompose(
-        (
-            [
-                T.RandomHorizontalFlip(0.15),
-                T.OneOf([
-                    T.RandomApply(T.RandomCrop(ratio=(0.85, 1.15), scale=(0.75, 1.0)), 0.25),
-                    T.RandomResize(scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5, p=0.25),
-                ]),
-                T.Resize(
-                    (args.input_size, args.input_size),
-                    preserve_aspect_ratio=True,
-                    symmetric_pad=True,
-                    return_padding_mask=True,
-                ),
-            ]
-            if not args.rotation
-            else [
-                T.RandomHorizontalFlip(0.15),
-                T.OneOf([
-                    T.RandomApply(T.RandomCrop(ratio=(0.85, 1.15), scale=(0.75, 1.0)), 0.25),
-                    T.RandomResize(scale_range=(0.4, 0.9), preserve_aspect_ratio=0.5, symmetric_pad=0.5, p=0.25),
-                ]),
-                # Rotation augmentation
-                T.Resize(args.input_size, preserve_aspect_ratio=True, return_padding_mask=True),
-                T.RandomApply(T.RandomRotate(90, expand=True), 0.5),
-                # Important to return padding masks for layout models
-                T.Resize(
-                    (args.input_size, args.input_size),
-                    preserve_aspect_ratio=True,
-                    symmetric_pad=True,
-                    return_padding_mask=True,
-                ),
-            ]
-        )
-    )
-
     # Load both train and val data generators
     train_set = LayoutDataset(
         img_folder=os.path.join(args.train_path, "images"),
         label_path=os.path.join(args.train_path, "labels.json"),
-        img_transforms=img_transforms,
-        sample_transforms=sample_transforms,
+        sample_transforms=train_transforms(args.input_size, rotation=args.rotation),
         use_polygons=args.rotation,
     )
 
     if distributed:
         sampler = DistributedSampler(train_set, rank=rank, shuffle=True, drop_last=True)
+    elif args.rfs_thresh > 0:
+        weights = repeat_factors(train_set.data, args.rfs_thresh)
+        sampler = WeightedRandomSampler(weights, num_samples=round(sum(weights)), replacement=True)
     else:
         sampler = RandomSampler(train_set)
 
@@ -839,6 +844,12 @@ def parse_args():
         help="Load pretrained parameters before starting the training",
     )
     parser.add_argument("--rotation", dest="rotation", action="store_true", help="train with rotated documents")
+    parser.add_argument(
+        "--rfs-thresh",
+        type=float,
+        default=0.0,
+        help="repeat factor sampling of the pages with rare classes, e.g. 0.1 (default: 0, off; single process only)",
+    )
     parser.add_argument(
         "--eval-straight",
         action="store_true",
