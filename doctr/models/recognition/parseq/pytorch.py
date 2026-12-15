@@ -31,7 +31,7 @@ default_cfgs: dict[str, dict[str, Any]] = {
         "std": (0.299, 0.296, 0.301),
         "input_shape": (3, 32, 128),
         "vocab": VOCABS["french"],
-        "url": "https://doctr-static.mindee.com/models?id=v0.7.0/parseq-56125471.pt&src=0",
+        "url": "https://github.com/mindee/doctr/releases/download/v1.2.0/parseq-b0460023.pt",
     },
 }
 
@@ -205,17 +205,6 @@ class PARSeq(_PARSeq, nn.Module):
             path_or_url: the path or URL to the model parameters (checkpoint)
             **kwargs: additional arguments to be passed to `doctr.models.utils.load_pretrained_params`
         """
-        # NOTE: This is required to make the model backward compatible with already trained models docTR version <0.11.1
-        # ref.: https://github.com/mindee/doctr/issues/1911
-        if kwargs.get("ignore_keys") is None:
-            kwargs["ignore_keys"] = []
-
-        kwargs["ignore_keys"].extend([
-            "decoder.attention_norm.weight",
-            "decoder.attention_norm.bias",
-            "decoder.cross_attention_norm.weight",
-            "decoder.cross_attention_norm.bias",
-        ])
         load_pretrained_params(self, path_or_url, **kwargs)
 
     def generate_permutations(self, seqlen: torch.Tensor) -> torch.Tensor:
