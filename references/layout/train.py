@@ -6,15 +6,18 @@
 import datetime
 import hashlib
 import logging
+import math
 import multiprocessing
 import os
 import time
+from collections import Counter
 
 import numpy as np
 import torch
 
 # The following import is required for DDP
 import torch.distributed as dist
+import validators
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.optim.lr_scheduler import (
     CosineAnnealingLR,
@@ -24,7 +27,7 @@ from torch.optim.lr_scheduler import (
     PolynomialLR,
     SequentialLR,
 )
-from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
+from torch.utils.data import DataLoader, RandomSampler, SequentialSampler, WeightedRandomSampler
 from torch.utils.data.distributed import DistributedSampler
 from torchvision.transforms.v2 import Normalize, RandomGrayscale, RandomPhotometricDistort
 
@@ -38,6 +41,7 @@ from ddp_utils import ShardSampler, barrier_download, is_main_rank, reduce_sum, 
 from doctr import transforms as T
 from doctr.datasets import LayoutDataset
 from doctr.models import layout, login_to_hub, push_to_hf_hub
+from doctr.utils.data import download_from_url
 from doctr.utils.metrics import ObjectDetectionMetric
 from utils import (
     EarlyStopper,
@@ -186,6 +190,54 @@ def record_lr(
     return lr_recorder[: len(loss_recorder)], loss_recorder
 
 
+def repeat_factors(data, thresh):
+    """Repeat factor of every image (LVIS): r_c = max(1, sqrt(thresh / f_c)), with f_c the fraction of images that
+    contain class c. An image takes the largest r_c of its classes, a page without regions keeps 1."""
+    classes_per_img = [set(classes) for _, (_, classes) in data]
+    freq = Counter(c for classes in classes_per_img for c in classes)
+    factor = {c: max(1.0, math.sqrt(thresh / (n / len(data)))) for c, n in freq.items()}
+    return [max((factor[c] for c in classes), default=1.0) for classes in classes_per_img]
+
+
+def adapt_class_head(model, state_dict, old_classes=None):
+    """Fit the class head of a state_dict to the classes of the model: with old_classes (the class names of the
+    state_dict, in the order of its class head), rows are copied by class name and new classes keep their
+    initialization.
+    Returns the adapted tensors, the other keys are left to the regular loading.
+    """
+    params = model.state_dict()
+    adapted = {}
+    for key, value in state_dict.items():
+        param = params.get(key)
+        if "class_embed" not in key or param is None:
+            continue
+        if old_classes is None:
+            if param.shape == value.shape:
+                continue
+            raise ValueError(
+                f"{key} has {value.shape[0]} classes and the model {param.shape[0]}: "
+                "pass the class names of the checkpoint with --resume-classes"
+            )
+        if value.shape[0] != len(old_classes):
+            raise ValueError(f"{key} has {value.shape[0]} classes, --resume-classes {len(old_classes)}")
+        adapted[key] = param.clone()
+        for idx, name in enumerate(model.class_names):
+            if name in old_classes:
+                adapted[key][idx] = value[old_classes.index(name)]
+    return adapted
+
+
+def resume(model, path_or_url, old_classes=None):
+    """Load a checkpoint, also one trained on other classes"""
+    path = download_from_url(path_or_url, cache_subdir="models") if validators.url(path_or_url) else path_or_url
+    adapted = adapt_class_head(model, torch.load(path, map_location="cpu", weights_only=True), old_classes)
+    model.from_pretrained(path, ignore_keys=list(adapted))
+    model.load_state_dict(adapted, strict=False)
+    if adapted:
+        kept = sorted(set(model.class_names) & set(old_classes))
+        print(f"Class head rows kept for {kept}, new classes: {sorted(set(model.class_names) - set(kept))}")
+
+
 def fit_one_epoch(model, train_loader, batch_transforms, optimizer, scheduler, amp=False, log=None, rank=0):
     if amp:
         scaler = _scaler()
@@ -298,6 +350,8 @@ def main(args):
     # variable is set by torchrun
     world_size = int(os.environ.get("WORLD_SIZE", 1))
     distributed = world_size > 1
+    if distributed and args.rfs_thresh > 0:
+        raise ValueError("--rfs-thresh is not supported with distributed training")
 
     # GPU setup
     if distributed:
@@ -418,7 +472,7 @@ def main(args):
     # Resume weights
     if isinstance(args.resume, str):
         pbar.write(f"Resuming {args.resume}")
-        model.from_pretrained(args.resume)
+        resume(model, args.resume, args.resume_classes.split(",") if args.resume_classes else None)
 
     # Metrics
     val_metric = ObjectDetectionMetric(
@@ -462,6 +516,9 @@ def main(args):
 
     if distributed:
         sampler = DistributedSampler(train_set, rank=rank, shuffle=True, drop_last=True)
+    elif args.rfs_thresh > 0:
+        weights = repeat_factors(train_set.data, args.rfs_thresh)
+        sampler = WeightedRandomSampler(weights, num_samples=round(sum(weights)), replacement=True)
     else:
         sampler = RandomSampler(train_set)
 
@@ -828,6 +885,18 @@ def parse_args():
         help="Load pretrained parameters before starting the training",
     )
     parser.add_argument("--rotation", dest="rotation", action="store_true", help="train with rotated documents")
+    parser.add_argument(
+        "--resume-classes",
+        type=str,
+        default=None,
+        help="comma-separated class names of the --resume checkpoint, in its order, when they differ from the dataset",
+    )
+    parser.add_argument(
+        "--rfs-thresh",
+        type=float,
+        default=0.0,
+        help="repeat factor sampling of the pages with rare classes, e.g. 0.1 (default: 0, off; single process only)",
+    )
     parser.add_argument(
         "--eval-straight",
         action="store_true",

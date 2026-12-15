@@ -66,6 +66,19 @@ python references/layout/train.py lw_detr_s --train_path path/to/train --val_pat
 
 Each run writes its metadata once, as `<experiment name>.json` next to the checkpoints it saves. It holds what is needed to rebuild the model for inference and to reproduce the run: the architecture and its task settings (`class_names`, `assume_straight_pages`), the dataset hashes when local data is used, the docTR / PyTorch versions, the git revision and the full list of arguments.
 
+## Fine-tuning
+
+`--pretrained` starts from the docTR weights. If your classes differ from the pretrained ones, the class head starts from scratch.
+
+`--resume path/to/checkpoint.pt` continues from one of your checkpoints. If it was trained on other classes, list them with `--resume-classes`, in the order of its class head (the `class_names` of its `.json`). Each class keeps its rows by name, and a new class starts from scratch:
+
+```shell
+python references/layout/train.py lw_detr_s --train_path path/to/train --val_path path/to/val --epochs 5 \
+  --resume path/to/checkpoint.pt --resume-classes caption,picture,table,text,title
+```
+
+`--rfs-thresh 0.1` turns on repeat factor sampling ([LVIS](https://arxiv.org/abs/1908.03195)), on a single process only. A page with a rare class is drawn more often: a class found on a fraction `f` of the pages is repeated `max(1, sqrt(0.1 / f))` times. An epoch grows by the same factor.
+
 ## Data format
 
 You need to provide both `train_path` and `val_path` arguments to start training.
