@@ -105,12 +105,12 @@ class LinkNetPostProcessor(DetectionPostProcessor):
         # get contours from connected components on the bitmap
         contours, _ = cv2.findContours(bitmap.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
-            # Check whether smallest enclosing bounding box is not too small
-            if np.any(contour[:, 0].max(axis=0) - contour[:, 0].min(axis=0) < 2):
+            # boundingRect includes both endpoints, so the contour spans w - 1 and h - 1.
+            x, y, w, h = cv2.boundingRect(contour)
+            if w <= 2 or h <= 2:
                 continue
             # Compute objectness
             if self.assume_straight_pages:
-                x, y, w, h = cv2.boundingRect(contour)
                 points: np.ndarray = np.array([[x, y], [x, y + h], [x + w, y + h], [x + w, y]])
                 score = self.box_score(pred, points, assume_straight_pages=True)
             else:

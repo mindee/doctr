@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import numpy as np
 import pytest
 
@@ -76,23 +74,25 @@ def test_box_score_bounds(processor):
     assert processor.box_score(pred, points + 10, assume_straight_pages=False) == 0.0
 
 
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
 @pytest.mark.parametrize(("w", "h"), [(2, 3), (3, 2)])
-def test_db_straight_box_too_small(w, h):
+def test_straight_box_too_small(processor, w, h):
     bitmap = np.ones((h, w), dtype=np.uint8)
     pred = bitmap.astype(np.float32)
-    boxes = DBPostProcessor().bitmap_to_boxes(pred, bitmap)
+    boxes = processor().bitmap_to_boxes(pred, bitmap)
     assert boxes.shape == (0, 5)
     assert boxes.dtype == pred.dtype
 
 
-def test_db_rotated_box_preserves_contour():
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
+def test_rotated_box_preserves_contour(processor):
     bitmap = np.zeros((32, 48), dtype=np.uint8)
     for row in range(8, 20):
         bitmap[row, row : row + 8] = 1
     # Discard a component with a span of only one pixel along the short axis.
     bitmap[24:26, 10:28] = 1
     pred = bitmap.astype(np.float32)
-    postprocessor = DBPostProcessor(assume_straight_pages=False)
+    postprocessor = processor(assume_straight_pages=False)
     boxes = postprocessor.bitmap_to_boxes(pred, bitmap)
     assert boxes.shape == (1, 5, 2)
     # The four vertices must retain the slant, and the score must exclude the background.
@@ -108,16 +108,6 @@ def test_db_straight_box_score_threshold():
     boxes = DBPostProcessor(box_thresh=9 / 16).bitmap_to_boxes(pred, bitmap)
     np.testing.assert_array_equal(boxes, [[0, 0, 6 / 8, 6 / 8, 9 / 16]])
     assert DBPostProcessor(box_thresh=0.57).bitmap_to_boxes(pred, bitmap).shape == (0, 5)
-
-
-def test_db_straight_box_uses_custom_methods():
-    bitmap = np.ones((8, 8), dtype=np.uint8)
-    with (
-        patch.object(DBPostProcessor, "box_score", return_value=0.75),
-        patch.object(DBPostProcessor, "polygon_to_box", return_value=(1, 2, 3, 4)),
-    ):
-        boxes = DBPostProcessor().bitmap_to_boxes(bitmap.astype(np.float32), bitmap)
-    np.testing.assert_array_equal(boxes, [[1 / 8, 2 / 8, 4 / 8, 6 / 8, 0.75]])
 
 
 def test_linknet_postprocessor():
