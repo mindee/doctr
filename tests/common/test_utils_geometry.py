@@ -361,6 +361,15 @@ def test_extract_crops(mock_pdf):
     assert geometry.extract_crops(doc_img, np.zeros((0, 4))) == []
 
 
+def test_extract_rcrops_unsigned_horizontal():
+    img = np.arange(32 * 48, dtype=np.uint8).reshape(32, 48)
+    # Both the horizontal edges and the vertical edges have a negative component.
+    polys = np.array([[[10, 10], [40, 6], [38, 16], [8, 20]]], dtype=np.uint8)
+    crop = geometry.extract_rcrops(img, polys, assume_horizontal=True)[0]
+    assert crop.shape == (10, 30)
+    np.testing.assert_array_equal(crop, geometry.extract_rcrops(img, polys.astype(np.int32), assume_horizontal=True)[0])
+
+
 @pytest.mark.parametrize("assume_horizontal", [True, False])
 def test_extract_rcrops(mock_pdf, assume_horizontal):
     doc_img = DocumentFile.from_pdf(mock_pdf)[0]
