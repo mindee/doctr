@@ -44,23 +44,25 @@ class DetectionPostProcessor(NestedObject):
         """
         h, w = pred.shape[:2]
 
+        pts = points[:, :2] if assume_straight_pages else points.reshape(-1, 2).astype(np.int32)
+        lower, upper = pts.min(axis=0), pts.max(axis=0)
         if assume_straight_pages:
-            xmin = np.clip(np.floor(points[:, 0].min()).astype(np.int32), 0, w - 1)
-            xmax = np.clip(np.ceil(points[:, 0].max()).astype(np.int32), 0, w - 1)
-            ymin = np.clip(np.floor(points[:, 1].min()).astype(np.int32), 0, h - 1)
-            ymax = np.clip(np.ceil(points[:, 1].max()).astype(np.int32), 0, h - 1)
-            return pred[ymin : ymax + 1, xmin : xmax + 1].mean()
+            lower = np.floor(lower).astype(np.int32)
+            upper = np.ceil(upper).astype(np.int32)
 
-        else:
-            pts: np.ndarray = points.reshape((-1, 2)).astype(np.int32)
-            xmin = np.clip(pts[:, 0].min(), 0, w - 1)
-            xmax = np.clip(pts[:, 0].max(), 0, w - 1)
-            ymin = np.clip(pts[:, 1].min(), 0, h - 1)
-            ymax = np.clip(pts[:, 1].max(), 0, h - 1)
-            mask: np.ndarray = np.zeros((ymax - ymin + 1, xmax - xmin + 1), dtype=np.uint8)
-            cv2.fillPoly(mask, [pts - np.array([[xmin, ymin]], dtype=np.int32)], 1)
-            vals = pred[ymin : ymax + 1, xmin : xmax + 1][mask.astype(bool)]
-            return float(vals.mean()) if vals.size > 0 else 0.0
+        xmin, ymin = lower
+        xmax, ymax = upper
+        # Clip both ends even when the entire polygon lies outside the map.
+        xmin, xmax = min(max(xmin, 0), w - 1), min(max(xmax, 0), w - 1)
+        ymin, ymax = min(max(ymin, 0), h - 1), min(max(ymax, 0), h - 1)
+        region = pred[ymin : ymax + 1, xmin : xmax + 1]
+        if assume_straight_pages:
+            return region.mean()
+
+        mask = np.zeros(region.shape[:2], dtype=np.uint8)
+        cv2.fillPoly(mask, [pts - np.array([[xmin, ymin]], dtype=np.int32)], 1)
+        vals = region[mask.astype(bool)]
+        return float(vals.mean()) if vals.size > 0 else 0.0
 
     def bitmap_to_boxes(
         self,

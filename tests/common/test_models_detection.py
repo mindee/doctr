@@ -62,6 +62,54 @@ def test_dbpostprocessor():
     assert isinstance(r_out, np.ndarray) and r_out.shape == (4, 2)
 
 
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
+def test_box_score_bounds(processor):
+    pred = np.arange(30, dtype=np.float32).reshape(5, 6)
+    points = np.array([[1.2, 1.7], [3.1, 1.7], [3.1, 3.2], [1.2, 3.2]])
+    # Straight boxes round outwards. Polygons use integer pixel coordinates.
+    assert processor.box_score(pred, points) == pred[1:5, 1:5].mean()
+    assert processor.box_score(pred, points, assume_straight_pages=False) == pred[1:4, 1:4].mean()
+    assert processor.box_score(pred, points - 10) == pred[0, 0]
+    assert processor.box_score(pred, points + 10) == pred[-1, -1]
+    assert processor.box_score(pred, points + 10, assume_straight_pages=False) == 0.0
+
+
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
+@pytest.mark.parametrize(("w", "h"), [(2, 3), (3, 2)])
+def test_straight_box_too_small(processor, w, h):
+    bitmap = np.ones((h, w), dtype=np.uint8)
+    pred = bitmap.astype(np.float32)
+    boxes = processor().bitmap_to_boxes(pred, bitmap)
+    assert boxes.shape == (0, 5)
+    assert boxes.dtype == pred.dtype
+
+
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
+def test_rotated_box_preserves_contour(processor):
+    bitmap = np.zeros((32, 48), dtype=np.uint8)
+    for row in range(8, 20):
+        bitmap[row, row : row + 8] = 1
+    # Discard a component with a span of only one pixel along the short axis.
+    bitmap[24:26, 10:28] = 1
+    pred = bitmap.astype(np.float32)
+    postprocessor = processor(assume_straight_pages=False)
+    boxes = postprocessor.bitmap_to_boxes(pred, bitmap)
+    assert boxes.shape == (1, 5, 2)
+    # The four vertices must retain the slant, and the score must exclude the background.
+    assert np.unique(boxes[0, :4, 0]).size > 2
+    assert boxes[0, 4, 1] == 1
+
+
+def test_db_straight_box_score_threshold():
+    bitmap = np.zeros((8, 8), dtype=np.uint8)
+    bitmap[1:4, 1:4] = 1
+    pred = bitmap.astype(np.float32)
+    # The 3x3 component is scored over a 4x4 window, including the bottom and right margins.
+    boxes = DBPostProcessor(box_thresh=9 / 16).bitmap_to_boxes(pred, bitmap)
+    np.testing.assert_array_equal(boxes, [[0, 0, 6 / 8, 6 / 8, 9 / 16]])
+    assert DBPostProcessor(box_thresh=0.57).bitmap_to_boxes(pred, bitmap).shape == (0, 5)
+
+
 def test_linknet_postprocessor():
     postprocessor = LinkNetPostProcessor()
     r_postprocessor = LinkNetPostProcessor(assume_straight_pages=False)
