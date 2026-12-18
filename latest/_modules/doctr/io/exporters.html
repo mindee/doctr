@@ -525,7 +525,9 @@
 <span class="c1"># See LICENSE or go to &lt;https://opensource.org/licenses/Apache-2.0&gt; for full license details.</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">unicodedata</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">html</span><span class="w"> </span><span class="kn">import</span> <span class="n">escape</span> <span class="k">as</span> <span class="n">_html_escape</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">html.entities</span><span class="w"> </span><span class="kn">import</span> <span class="n">html5</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">NamedTuple</span><span class="p">,</span> <span class="n">cast</span>
@@ -918,23 +920,96 @@
     <span class="k">return</span> <span class="p">[</span><span class="n">item</span> <span class="k">for</span> <span class="n">item</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">],</span> <span class="p">[</span><span class="n">label</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">],</span> <span class="n">direction</span>
 
 
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">65536</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_word_direction</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The direction of the strong characters of a word ('ltr' or 'rtl'), None when it has none (digits, symbols)"""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">doctr.models.reading_order.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">_RTL_BIDI_CATEGORIES</span>
+
+    <span class="n">rtl_count</span> <span class="o">=</span> <span class="n">ltr_count</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">text</span><span class="p">:</span>
+        <span class="n">bidi</span> <span class="o">=</span> <span class="n">unicodedata</span><span class="o">.</span><span class="n">bidirectional</span><span class="p">(</span><span class="n">char</span><span class="p">)</span>
+        <span class="n">rtl_count</span> <span class="o">+=</span> <span class="n">bidi</span> <span class="ow">in</span> <span class="n">_RTL_BIDI_CATEGORIES</span>
+        <span class="n">ltr_count</span> <span class="o">+=</span> <span class="n">bidi</span> <span class="o">==</span> <span class="s2">"L"</span>
+    <span class="k">if</span> <span class="n">rtl_count</span> <span class="o">==</span> <span class="n">ltr_count</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="s2">"rtl"</span> <span class="k">if</span> <span class="n">rtl_count</span> <span class="o">&gt;</span> <span class="n">ltr_count</span> <span class="k">else</span> <span class="s2">"ltr"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_number</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether a word is a number: European or Arabic digits with separators such as '3.12' or '1,000'"""</span>
+    <span class="k">return</span> <span class="nb">any</span><span class="p">(</span><span class="n">char</span><span class="o">.</span><span class="n">isdigit</span><span class="p">()</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">text</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span>
+        <span class="n">unicodedata</span><span class="o">.</span><span class="n">bidirectional</span><span class="p">(</span><span class="n">char</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"EN"</span><span class="p">,</span> <span class="s2">"AN"</span><span class="p">,</span> <span class="s2">"ES"</span><span class="p">,</span> <span class="s2">"ET"</span><span class="p">,</span> <span class="s2">"CS"</span><span class="p">)</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">text</span>
+    <span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_line_render_direction</span><span class="p">(</span><span class="n">line</span><span class="p">:</span> <span class="s2">"Line"</span><span class="p">,</span> <span class="n">page_direction</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">auto</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Resolve the direction used to order the words of a line.</span>
+<span class="w">    </span><span class="sd">"""Resolve the base direction used to order the words of a line.</span>
 
 <span class="sd">    For vertical pages the words are always read top to bottom. For horizontal pages, when the page direction</span>
-<span class="sd">    was inferred automatically, the base direction of each line is detected from its own text so that an</span>
-<span class="sd">    embedded left-to-right run (e.g. a Latin quotation on an Arabic page) keeps its natural word order; when</span>
-<span class="sd">    the direction is set explicitly, it is applied uniformly to every line.</span>
+<span class="sd">    was inferred automatically, each line gets its own base direction: a line starts with a strong character of</span>
+<span class="sd">    its base direction (as in the Unicode bidirectional algorithm), i.e. its rightmost word is right-to-left in a</span>
+<span class="sd">    right-to-left line and its leftmost word is left-to-right in a left-to-right line. A line that fits only one</span>
+<span class="sd">    of them takes it (e.g. a Latin quotation on an Arabic page is read left to right), any other line keeps the page</span>
+<span class="sd">    direction. When the direction is set explicitly, it is applied uniformly to every line.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">page_direction</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"ttb-rtl"</span><span class="p">,</span> <span class="s2">"ttb-ltr"</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">auto</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">page_direction</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">doctr.models.reading_order</span><span class="w"> </span><span class="kn">import</span> <span class="n">detect_text_direction</span>
+    <span class="c1"># The builder sorts every line by the left edge of its words, as the left-to-right branch of ordered_line_words does</span>
+    <span class="n">directions</span> <span class="o">=</span> <span class="p">[</span><span class="n">direction</span> <span class="k">for</span> <span class="n">direction</span> <span class="ow">in</span> <span class="p">(</span><span class="n">_word_direction</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">render</span><span class="p">())</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">)</span> <span class="k">if</span> <span class="n">direction</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">directions</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">page_direction</span>
+    <span class="n">fits_ltr</span><span class="p">,</span> <span class="n">fits_rtl</span> <span class="o">=</span> <span class="n">directions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"ltr"</span><span class="p">,</span> <span class="n">directions</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"rtl"</span>
+    <span class="k">if</span> <span class="n">fits_ltr</span> <span class="o">!=</span> <span class="n">fits_rtl</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">"ltr"</span> <span class="k">if</span> <span class="n">fits_ltr</span> <span class="k">else</span> <span class="s2">"rtl"</span>
+    <span class="k">return</span> <span class="n">page_direction</span>
 
-    <span class="k">return</span> <span class="n">detect_text_direction</span><span class="p">([</span><span class="n">word</span><span class="o">.</span><span class="n">render</span><span class="p">()</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">])</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_embedded_runs_in_order</span><span class="p">(</span><span class="n">words</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">base</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Read the runs of words written against the base direction of a line in their own direction.</span>
+
+<span class="sd">    In a right-to-left line, a run of left-to-right words (e.g. a product name in Latin script in an Arabic</span>
+<span class="sd">    sentence) is displayed from left to right, and the other way around. The words between two words of such a</span>
+<span class="sd">    run that have no strong direction (digits, symbols) belong to the run.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        words: the words of the line, in the visual order of the base direction</span>
+<span class="sd">        base: the base direction of the line, 'ltr' or 'rtl'</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        the words of the line, ordered logically</span>
+<span class="sd">    """</span>
+    <span class="n">other</span> <span class="o">=</span> <span class="s2">"ltr"</span> <span class="k">if</span> <span class="n">base</span> <span class="o">==</span> <span class="s2">"rtl"</span> <span class="k">else</span> <span class="s2">"rtl"</span>
+    <span class="n">directions</span> <span class="o">=</span> <span class="p">[</span><span class="n">_word_direction</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">render</span><span class="p">())</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">words</span><span class="p">]</span>
+    <span class="n">ordered</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">idx</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">while</span> <span class="n">idx</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">directions</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">!=</span> <span class="n">other</span><span class="p">:</span>
+            <span class="n">ordered</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">words</span><span class="p">[</span><span class="n">idx</span><span class="p">])</span>
+            <span class="n">idx</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="k">continue</span>
+        <span class="c1"># In a right-to-left line, a number just to the right of a left-to-right run ends that run (UBA rule W7):</span>
+        <span class="c1"># "Windows 10", "Python 3.12". This is not applied to right-to-left runs in a left-to-right line, where</span>
+        <span class="c1"># "Chapter 12 &lt;title&gt;" is as common as "&lt;title&gt; 12".</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">idx</span>
+        <span class="k">while</span> <span class="n">base</span> <span class="o">==</span> <span class="s2">"rtl"</span> <span class="ow">and</span> <span class="n">start</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">directions</span><span class="p">[</span><span class="n">start</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">_is_number</span><span class="p">(</span><span class="n">words</span><span class="p">[</span><span class="n">start</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">render</span><span class="p">()):</span>
+            <span class="n">ordered</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+            <span class="n">start</span> <span class="o">-=</span> <span class="mi">1</span>
+        <span class="c1"># Extend the run up to its last word in the other direction, before the next word in the base direction</span>
+        <span class="n">end</span> <span class="o">=</span> <span class="n">cursor</span> <span class="o">=</span> <span class="n">idx</span>
+        <span class="k">while</span> <span class="n">cursor</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">)</span> <span class="ow">and</span> <span class="n">directions</span><span class="p">[</span><span class="n">cursor</span><span class="p">]</span> <span class="o">!=</span> <span class="n">base</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">directions</span><span class="p">[</span><span class="n">cursor</span><span class="p">]</span> <span class="o">==</span> <span class="n">other</span><span class="p">:</span>
+                <span class="n">end</span> <span class="o">=</span> <span class="n">cursor</span>
+            <span class="n">cursor</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="n">ordered</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">words</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">end</span> <span class="o">+</span> <span class="mi">1</span><span class="p">][::</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+        <span class="n">idx</span> <span class="o">=</span> <span class="n">end</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="n">ordered</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">ordered_line_words</span><span class="p">(</span><span class="n">line</span><span class="p">:</span> <span class="s2">"Line"</span><span class="p">,</span> <span class="n">direction</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ltr"</span><span class="p">,</span> <span class="n">auto</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return the words of a line in reading order.</span>
+
+<span class="sd">    The direction is the base direction of the line: in a horizontal line, the runs of words written in the</span>
+<span class="sd">    other direction (e.g. Latin words in an Arabic line) keep their own order.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        line: the line whose words should be ordered</span>
@@ -948,8 +1023,9 @@
     <span class="k">if</span> <span class="n">direction</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"ttb-rtl"</span><span class="p">,</span> <span class="s2">"ttb-ltr"</span><span class="p">):</span>
         <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">word</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">geometry</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
     <span class="k">if</span> <span class="n">direction</span> <span class="o">==</span> <span class="s2">"rtl"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">word</span><span class="p">:</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">geometry</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
-    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">)</span>
+        <span class="n">words</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">word</span><span class="p">:</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">word</span><span class="o">.</span><span class="n">geometry</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">()))</span>
+        <span class="k">return</span> <span class="n">_embedded_runs_in_order</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="s2">"rtl"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_embedded_runs_in_order</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">words</span><span class="p">),</span> <span class="s2">"ltr"</span><span class="p">)</span>
 
 
 <span class="c1"># The font style attributes rendered by the text exporters, and the values rendered as plain text</span>
