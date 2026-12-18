@@ -1819,7 +1819,7 @@ lazy page sources (cf. <cite>DocumentFile.from_images(…, lazy=True)</cite>) ar
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>pre_processor</strong> (<a class="reference internal" href="#doctr.models.preprocessor.PreProcessor" title="doctr.models.preprocessor.pytorch.PreProcessor"><em>PreProcessor</em></a>) – transform inputs for easier batched model inference</p></li>
-<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a>) – core table-structure-recognition architecture</p></li>
+<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.16)"><em>Module</em></a>) – core table-structure-recognition architecture</p></li>
 <li><p><strong>chunk_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – the maximum number of table images decoded and processed at once (32 by default). Longer
 inputs, lazy page sources (cf. <cite>DocumentFile.from_images(…, lazy=True)</cite>) and iterators are processed
 chunk by chunk, with a memory footprint that does not grow with the number of table images. It is rounded
@@ -1978,7 +1978,7 @@ lazy page sources (cf. <cite>DocumentFile.from_images(…, lazy=True)</cite>) ar
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>pre_processor</strong> (<a class="reference internal" href="#doctr.models.preprocessor.PreProcessor" title="doctr.models.preprocessor.pytorch.PreProcessor"><em>PreProcessor</em></a>) – transform inputs for easier batched model inference</p></li>
-<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a>) – core formula recognition architecture</p></li>
+<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.16)"><em>Module</em></a>) – core formula recognition architecture</p></li>
 <li><p><strong>chunk_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – the maximum number of formula images decoded and processed at once (128 by default). Longer
 inputs, lazy page sources (cf. <cite>DocumentFile.from_images(…, lazy=True)</cite>) and iterators are processed
 chunk by chunk, with a memory footprint that does not grow with the number of images. It is rounded
@@ -2179,7 +2179,7 @@ strikethrough), text and highlight colors, handwriting, font category and closes
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>pre_processor</strong> (<a class="reference internal" href="#doctr.models.preprocessor.PreProcessor" title="doctr.models.preprocessor.pytorch.PreProcessor"><em>PreProcessor</em></a>) – transform inputs for easier batched model inference</p></li>
-<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a>) – core classification architecture (backbone + classification head)</p></li>
+<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.16)"><em>Module</em></a>) – core classification architecture (backbone + classification head)</p></li>
 <li><p><strong>chunk_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – the maximum number of crops decoded and processed at once (1024 by default). Longer
 inputs and iterators are processed chunk by chunk, with a memory footprint that does not grow with the
 number of crops. It is rounded up to a multiple of the batch size, so that the predictions are the same
@@ -2979,7 +2979,7 @@ not part of the model’s own vocabulary are silently ignored.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a>) – an <cite>ocr_predictor</cite>, <cite>kie_predictor</cite>, <cite>recognition_predictor</cite>, or a recognition model.</p></li>
+<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.16)"><em>Module</em></a>) – an <cite>ocr_predictor</cite>, <cite>kie_predictor</cite>, <cite>recognition_predictor</cite>, or a recognition model.</p></li>
 <li><p><strong>vocabs</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Iterable" title="(in Python v3.15)"><em>Iterable</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>]</em>) – a vocabulary string (e.g. <cite>VOCABS[“german”]</cite>) or an iterable of vocabulary
 strings (e.g. <cite>[VOCABS[“polish”], VOCABS[“german”]]</cite>) whose characters are allowed.</p></li>
 <li><p><strong>strategy</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – <cite>“mask”</cite> (default) to drop forbidden characters, or <cite>“nearest”</cite> to fold
@@ -3029,9 +3029,9 @@ the original, unconstrained decoding.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.15)"><em>Module</em></a>) – the PyTorch model to be exported</p></li>
+<li><p><strong>model</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html#torch.nn.Module" title="(in PyTorch v2.16)"><em>Module</em></a>) – the PyTorch model to be exported</p></li>
 <li><p><strong>model_name</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – the name for the exported model</p></li>
-<li><p><strong>dummy_input</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><em>Tensor</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.15)"><em>Tensor</em></a><em>, </em><em>...</em><em>]</em>) – the dummy input to the model</p></li>
+<li><p><strong>dummy_input</strong> (<a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.16)"><em>Tensor</em></a><em> | </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="(in PyTorch v2.16)"><em>Tensor</em></a><em>, </em><em>...</em><em>]</em>) – the dummy input to the model</p></li>
 <li><p><strong>input_names</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>] </em><em>| </em><em>None</em>) – optional names for the model inputs. Defaults to <cite>[“input”]</cite> (or <cite>[“input”, “masks”]</cite>
 when <cite>dummy_input</cite> is a tuple).</p></li>
 <li><p><strong>output_names</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>] </em><em>| </em><em>None</em>) – optional names for the model outputs. Defaults to <cite>[“logits”]</cite> (or
