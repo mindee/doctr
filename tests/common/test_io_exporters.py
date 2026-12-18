@@ -395,6 +395,8 @@ def test_line_direction_with_more_latin_than_arabic():
         _bidi_line("Retrieval-Augmented Generation تقنية", 0.2),
         # A Latin quotation on the Arabic page is still read from the left
         _bidi_line("Attention is all you need", 0.25),
+        # A line of digits only has no strong direction and keeps the page direction
+        _bidi_line("30 / 12", 0.3),
     ]
     page = _page(lines)
     expected = [
@@ -403,6 +405,7 @@ def test_line_direction_with_more_latin_than_arabic():
         "مكتبة Hugging Face Transformers",
         "تقنية Retrieval-Augmented Generation",
         "Attention is all you need",
+        "12 / 30",
     ]
     assert page.render(block_break="\n").split("\n") == expected
     assert page.export_as_markdown(escape=False).replace("\n\n", "\n").split("\n") == expected
