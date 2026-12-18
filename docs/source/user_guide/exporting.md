@@ -189,6 +189,15 @@ Force the direction when automatic detection is not what you want:
 result.export_as_markdown(direction="rtl")  # 'auto', 'ltr', 'rtl', 'ttb-rtl' or 'ttb-ltr'
 ```
 
+The direction is the **base direction** of each line, as in the Unicode bidirectional algorithm: with `direction="rtl"` an
+Arabic or Hebrew line is read from the right, and with `direction="ltr"` from the left. Runs of words written in the
+other direction keep their own order. For example, a Latin product name in an Arabic sentence is read from left to right
+(`استخدمت Windows 10 مكتبة` is returned as `Windows 10` between the Arabic words in logical order). Digits and symbols
+between two words of a run belong to it, and in a right-to-left line a number right after a Latin word joins that run
+(`Windows 10`, `Python 3.12`). With `direction="auto"`, each line also gets its own base direction, so a Latin quotation
+on an Arabic page is read from the left. A forced direction therefore no longer reverses the words of a line written in
+the opposite script: `export_as_markdown(direction="ltr")` on an Arabic page returns the Arabic words in logical order.
+
 To get the elements of a page (blocks, tables, formulas and optionally figures) in reading order, for your own exporter:
 
 ```python

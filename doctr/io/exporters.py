@@ -6,6 +6,7 @@
 import re
 import unicodedata
 from collections.abc import Iterable
+from functools import lru_cache
 from html import escape as _html_escape
 from html.entities import html5
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
@@ -395,17 +396,26 @@ def _select_items(
     return [item for item, _ in kept], [label for _, label in kept], direction
 
 
-# Unicode bidirectional categories of the strong characters (left-to-right, Hebrew-like & Arabic-like right-to-left)
-_STRONG_BIDI_CATEGORIES = {"L", "R", "AL"}
-
-
+@lru_cache(maxsize=65536)
 def _word_direction(text: str) -> str | None:
     """The direction of the strong characters of a word ('ltr' or 'rtl'), None when it has none (digits, symbols)"""
-    if not any(unicodedata.bidirectional(char) in _STRONG_BIDI_CATEGORIES for char in text):
-        return None
-    from doctr.models.reading_order import detect_text_direction
+    from doctr.models.reading_order.base import _RTL_BIDI_CATEGORIES
 
-    return detect_text_direction([text])
+    rtl_count = ltr_count = 0
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        rtl_count += bidi in _RTL_BIDI_CATEGORIES
+        ltr_count += bidi == "L"
+    if rtl_count == ltr_count == 0:
+        return None
+    return "rtl" if rtl_count > ltr_count else "ltr"
+
+
+def _is_number(text: str) -> bool:
+    """Whether a word is a number: European or Arabic digits with separators such as '3.12' or '1,000'"""
+    return any(char.isdigit() for char in text) and all(
+        unicodedata.bidirectional(char) in ("EN", "AN", "ES", "ET", "CS") for char in text
+    )
 
 
 def _line_render_direction(line: "Line", page_direction: str, auto: bool) -> str:
@@ -420,8 +430,8 @@ def _line_render_direction(line: "Line", page_direction: str, auto: bool) -> str
     """
     if page_direction in ("ttb-rtl", "ttb-ltr") or not auto or len(line.words) <= 1:
         return page_direction
-    words = sorted(line.words, key=lambda word: float(np.asarray(word.geometry, dtype=np.float64)[..., 0].mean()))
-    directions = [direction for direction in (_word_direction(word.render()) for word in words) if direction]
+    # The builder sorts every line by the left edge of its words, as the left-to-right branch of ordered_line_words does
+    directions = [direction for direction in (_word_direction(word.render()) for word in line.words) if direction]
     if not directions:
         return page_direction
     fits_ltr, fits_rtl = directions[0] == "ltr", directions[-1] == "rtl"
@@ -453,13 +463,20 @@ def _embedded_runs_in_order(words: list[Any], base: str) -> list[Any]:
             ordered.append(words[idx])
             idx += 1
             continue
+        # In a right-to-left line, a number just to the right of a left-to-right run ends that run (UBA rule W7):
+        # "Windows 10", "Python 3.12". This is not applied to right-to-left runs in a left-to-right line, where
+        # "Chapter 12 <title>" is as common as "<title> 12".
+        start = idx
+        while base == "rtl" and start > 0 and directions[start - 1] is None and _is_number(words[start - 1].render()):
+            ordered.pop()
+            start -= 1
         # Extend the run up to its last word in the other direction, before the next word in the base direction
         end = cursor = idx
         while cursor < len(words) and directions[cursor] != base:
             if directions[cursor] == other:
                 end = cursor
             cursor += 1
-        ordered.extend(words[idx : end + 1][::-1])
+        ordered.extend(words[start : end + 1][::-1])
         idx = end + 1
     return ordered
 

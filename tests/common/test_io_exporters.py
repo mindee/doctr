@@ -367,6 +367,15 @@ def _bidi_line(visual, y0=0.1):
         ("30 من 12 صفحة", "rtl", "صفحة 12 من 30"),
         # Arabic words in a Latin line keep their order
         ("The phrase بالعالم مرحبا means hello world", "ltr", "The phrase مرحبا بالعالم means hello world"),
+        # A number after a Latin run in a right-to-left line belongs to the run: product names with versions
+        ("مكتبة Windows 10 استخدمت", "rtl", "استخدمت Windows 10 مكتبة"),
+        ("مكتبة Python 3.12 استخدمت", "rtl", "استخدمت Python 3.12 مكتبة"),
+        # Hebrew: Latin runs in a Hebrew line (digits after Hebrew stay European numbers)
+        ("בתוך Python 3.12 בספרייה השתמשתי", "rtl", "השתמשתי בספרייה Python 3.12 בתוך"),
+        ("שלום Hugging Face עולם", "rtl", "עולם Hugging Face שלום"),
+        # A Hebrew run in a Latin line keeps its order; a number before it is not pulled into the run
+        ("The phrase עולם שלום means hello", "ltr", "The phrase שלום עולם means hello"),
+        ("Chapter 12 עולם שלום", "ltr", "Chapter 12 שלום עולם"),
         # A line of a single script is ordered as a whole
         ("one two three", "ltr", "one two three"),
         ("ثلاثة اثنان واحد", "rtl", "واحد اثنان ثلاثة"),
