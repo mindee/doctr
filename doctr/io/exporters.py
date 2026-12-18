@@ -4,7 +4,9 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
 import re
+import unicodedata
 from collections.abc import Iterable
+from functools import lru_cache
 from html import escape as _html_escape
 from html.entities import html5
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
@@ -394,23 +396,96 @@ def _select_items(
     return [item for item, _ in kept], [label for _, label in kept], direction
 
 
+@lru_cache(maxsize=65536)
+def _word_direction(text: str) -> str | None:
+    """The direction of the strong characters of a word ('ltr' or 'rtl'), None when it has none (digits, symbols)"""
+    from doctr.models.reading_order.base import _RTL_BIDI_CATEGORIES
+
+    rtl_count = ltr_count = 0
+    for char in text:
+        bidi = unicodedata.bidirectional(char)
+        rtl_count += bidi in _RTL_BIDI_CATEGORIES
+        ltr_count += bidi == "L"
+    if rtl_count == ltr_count == 0:
+        return None
+    return "rtl" if rtl_count > ltr_count else "ltr"
+
+
+def _is_number(text: str) -> bool:
+    """Whether a word is a number: European or Arabic digits with separators such as '3.12' or '1,000'"""
+    return any(char.isdigit() for char in text) and all(
+        unicodedata.bidirectional(char) in ("EN", "AN", "ES", "ET", "CS") for char in text
+    )
+
+
 def _line_render_direction(line: "Line", page_direction: str, auto: bool) -> str:
-    """Resolve the direction used to order the words of a line.
+    """Resolve the base direction used to order the words of a line.
 
     For vertical pages the words are always read top to bottom. For horizontal pages, when the page direction
-    was inferred automatically, the base direction of each line is detected from its own text so that an
-    embedded left-to-right run (e.g. a Latin quotation on an Arabic page) keeps its natural word order; when
-    the direction is set explicitly, it is applied uniformly to every line.
+    was inferred automatically, each line gets its own base direction: a line starts with a strong character of
+    its base direction (as in the Unicode bidirectional algorithm), i.e. its rightmost word is right-to-left in a
+    right-to-left line and its leftmost word is left-to-right in a left-to-right line. A line that fits only one
+    of them takes it (e.g. a Latin quotation on an Arabic page is read left to right), any other line keeps the page
+    direction. When the direction is set explicitly, it is applied uniformly to every line.
     """
     if page_direction in ("ttb-rtl", "ttb-ltr") or not auto or len(line.words) <= 1:
         return page_direction
-    from doctr.models.reading_order import detect_text_direction
+    # The builder sorts every line by the left edge of its words, as the left-to-right branch of ordered_line_words does
+    directions = [direction for direction in (_word_direction(word.render()) for word in line.words) if direction]
+    if not directions:
+        return page_direction
+    fits_ltr, fits_rtl = directions[0] == "ltr", directions[-1] == "rtl"
+    if fits_ltr != fits_rtl:
+        return "ltr" if fits_ltr else "rtl"
+    return page_direction
 
-    return detect_text_direction([word.render() for word in line.words])
+
+def _embedded_runs_in_order(words: list[Any], base: str) -> list[Any]:
+    """Read the runs of words written against the base direction of a line in their own direction.
+
+    In a right-to-left line, a run of left-to-right words (e.g. a product name in Latin script in an Arabic
+    sentence) is displayed from left to right, and the other way around. The words between two words of such a
+    run that have no strong direction (digits, symbols) belong to the run.
+
+    Args:
+        words: the words of the line, in the visual order of the base direction
+        base: the base direction of the line, 'ltr' or 'rtl'
+
+    Returns:
+        the words of the line, ordered logically
+    """
+    other = "ltr" if base == "rtl" else "rtl"
+    directions = [_word_direction(word.render()) for word in words]
+    ordered: list[Any] = []
+    idx = 0
+    while idx < len(words):
+        if directions[idx] != other:
+            ordered.append(words[idx])
+            idx += 1
+            continue
+        # In a right-to-left line, a number just to the right of a left-to-right run ends that run (UBA rule W7):
+        # "Windows 10", "Python 3.12". This is not applied to right-to-left runs in a left-to-right line, where
+        # "Chapter 12 <title>" is as common as "<title> 12".
+        start = idx
+        while base == "rtl" and start > 0 and directions[start - 1] is None and _is_number(words[start - 1].render()):
+            ordered.pop()
+            start -= 1
+        # Extend the run up to its last word in the other direction, before the next word in the base direction
+        end = cursor = idx
+        while cursor < len(words) and directions[cursor] != base:
+            if directions[cursor] == other:
+                end = cursor
+            cursor += 1
+        ordered.extend(words[start : end + 1][::-1])
+        idx = end + 1
+    return ordered
 
 
 def ordered_line_words(line: "Line", direction: str = "ltr", auto: bool = False) -> list[Any]:
     """Return the words of a line in reading order.
+
+    The direction is the base direction of the line: in a horizontal line, the runs of words written in the
+    other direction (e.g. Latin words in an Arabic line) keep their own order.
 
     Args:
         line: the line whose words should be ordered
@@ -424,8 +499,9 @@ def ordered_line_words(line: "Line", direction: str = "ltr", auto: bool = False)
     if direction in ("ttb-rtl", "ttb-ltr"):
         return sorted(line.words, key=lambda word: float(np.asarray(word.geometry, dtype=np.float64)[..., 1].mean()))
     if direction == "rtl":
-        return sorted(line.words, key=lambda word: -float(np.asarray(word.geometry, dtype=np.float64)[..., 0].mean()))
-    return list(line.words)
+        words = sorted(line.words, key=lambda word: -float(np.asarray(word.geometry, dtype=np.float64)[..., 0].mean()))
+        return _embedded_runs_in_order(words, "rtl")
+    return _embedded_runs_in_order(list(line.words), "ltr")
 
 
 # The font style attributes rendered by the text exporters, and the values rendered as plain text

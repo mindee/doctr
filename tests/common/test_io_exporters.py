@@ -325,12 +325,13 @@ def test_reading_direction():
     ]
     page = _page(lines)
     assert page.export_as_markdown() == "النص في العمود الأيمن\n\nالنص في العمود الأيسر"
-    # An explicit direction takes precedence over the detection
-    assert page.export_as_markdown(direction="ltr").startswith("الأيسر")
+    # An explicit direction takes precedence over the detection: the left column is read first
+    assert page.export_as_markdown(direction="ltr") == "النص في العمود الأيسر\n\nالنص في العمود الأيمن"
 
     line = _line_at("one two three", 0.1, 0.1, 0.7, 0.15)
     assert [word.render() for word in ordered_line_words(line, "ltr")] == ["one", "two", "three"]
-    assert [word.render() for word in ordered_line_words(line, "rtl")] == ["three", "two", "one"]
+    line = _line_at("واحد اثنان ثلاثة", 0.1, 0.1, 0.7, 0.15)
+    assert [word.render() for word in ordered_line_words(line, "rtl")] == ["ثلاثة", "اثنان", "واحد"]
     # Vertical pages read their words top to bottom
     stacked = elements.Line([_word_at(value, 0.1, 0.1 * idx, 0.2, 0.1 * idx + 0.05) for idx, value in enumerate("abc")])
     assert [word.render() for word in ordered_line_words(stacked, "ttb-rtl")] == ["a", "b", "c"]
@@ -344,6 +345,75 @@ def test_reading_direction():
     for export in (page.render, page.export_as_markdown, page.export_as_asciidoc, page.export_as_html):
         assert isinstance(export(direction="ttb-ltr"), str)
     assert isinstance(page.export_as_xml(direction="ttb-rtl")[0], bytes)
+
+
+def _bidi_line(visual, y0=0.1):
+    """Build a line from its words as a bidirectional renderer draws them, from the leftmost to the rightmost one"""
+    return _line_at(visual, 0.1, y0, 0.9, y0 + 0.04)
+
+
+@pytest.mark.parametrize(
+    "visual, direction, expected",
+    [
+        # Latin words in an Arabic line keep their order
+        (
+            "المشروع في Hugging Face Transformers مكتبة استخدمت",
+            "rtl",
+            "استخدمت مكتبة Hugging Face Transformers في المشروع",
+        ),
+        # Digits and symbols between two Latin words belong to the Latin run
+        ("Visual Studio 2022 Community يستخدم", "rtl", "يستخدم Visual Studio 2022 Community"),
+        # Digits between Arabic words follow the Arabic order
+        ("30 من 12 صفحة", "rtl", "صفحة 12 من 30"),
+        # Arabic words in a Latin line keep their order
+        ("The phrase بالعالم مرحبا means hello world", "ltr", "The phrase مرحبا بالعالم means hello world"),
+        # A number after a Latin run in a right-to-left line belongs to the run: product names with versions
+        ("مكتبة Windows 10 استخدمت", "rtl", "استخدمت Windows 10 مكتبة"),
+        ("مكتبة Python 3.12 استخدمت", "rtl", "استخدمت Python 3.12 مكتبة"),
+        # Hebrew: Latin runs in a Hebrew line (digits after Hebrew stay European numbers)
+        ("בתוך Python 3.12 בספרייה השתמשתי", "rtl", "השתמשתי בספרייה Python 3.12 בתוך"),
+        ("שלום Hugging Face עולם", "rtl", "עולם Hugging Face שלום"),
+        # A Hebrew run in a Latin line keeps its order; a number before it is not pulled into the run
+        ("The phrase עולם שלום means hello", "ltr", "The phrase שלום עולם means hello"),
+        ("Chapter 12 עולם שלום", "ltr", "Chapter 12 שלום עולם"),
+        # A line of a single script is ordered as a whole
+        ("one two three", "ltr", "one two three"),
+        ("ثلاثة اثنان واحد", "rtl", "واحد اثنان ثلاثة"),
+    ],
+)
+def test_ordered_line_words_embedded_runs(visual, direction, expected):
+    line = _bidi_line(visual)
+    assert " ".join(word.render() for word in ordered_line_words(line, direction)) == expected
+
+
+def test_line_direction_with_more_latin_than_arabic():
+    # Arabic page with lines where Latin letters outnumber the Arabic ones: the line still reads from the right
+    lines = [
+        _bidi_line("الصفحة اتجاه لتحديد طويل عربي سطر هذا", 0.05),
+        _bidi_line("الإنجليزية الكلمات بعض على يحتوي الذي النص من", 0.1),
+        _bidi_line("Hugging Face Transformers مكتبة", 0.15),
+        _bidi_line("Retrieval-Augmented Generation تقنية", 0.2),
+        # A Latin quotation on the Arabic page is still read from the left
+        _bidi_line("Attention is all you need", 0.25),
+        # A line of digits only has no strong direction and keeps the page direction
+        _bidi_line("30 / 12", 0.3),
+    ]
+    page = _page(lines)
+    expected = [
+        "هذا سطر عربي طويل لتحديد اتجاه الصفحة",
+        "من النص الذي يحتوي على بعض الكلمات الإنجليزية",
+        "مكتبة Hugging Face Transformers",
+        "تقنية Retrieval-Augmented Generation",
+        "Attention is all you need",
+        "12 / 30",
+    ]
+    assert page.render(block_break="\n").split("\n") == expected
+    assert page.export_as_markdown(escape=False).replace("\n\n", "\n").split("\n") == expected
+    html = page.export_as_html()
+    assert all(line in html for line in expected)
+    # On a Latin page, a line that reads the same from both sides keeps the page direction
+    lines = [_bidi_line("A long English line sets the page direction", 0.1), _bidi_line("Hugging Face مكتبة", 0.15)]
+    assert _page(lines).render(block_break="\n").split("\n")[1] == "Hugging Face مكتبة"
 
 
 def test_document_forwards_reading_order_options():
