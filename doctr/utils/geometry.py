@@ -621,9 +621,10 @@ def extract_rcrops(
         raise AssertionError("polys are expected to be quadrilateral, of shape (N, 4, 2)")
 
     # Project relative coordinates
-    _boxes = polys.copy()
+    # A slanted edge can have a negative component even with unsigned absolute coordinates.
+    _boxes = polys.astype(np.result_type(polys.dtype, np.float32))
     height, width = img.shape[:2]
-    if not np.issubdtype(_boxes.dtype, np.integer):
+    if not np.issubdtype(polys.dtype, np.integer):
         _boxes[:, :, 0] *= width
         _boxes[:, :, 1] *= height
 
