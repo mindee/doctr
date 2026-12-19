@@ -108,6 +108,12 @@ def test_resolve_enclosing_rbbox():
     assert np.allclose(pred, target, atol=1e-3)
 
 
+def test_resolve_enclosing_rbbox_straight_box():
+    box = ((0.125, 0.25), (0.875, 0.75))
+    expected = np.array([[0.125, 0.25], [0.875, 0.25], [0.875, 0.75], [0.125, 0.75]])
+    np.testing.assert_allclose(geometry.resolve_enclosing_rbbox([box]), expected, rtol=0, atol=1e-6)
+
+
 def test_remap_boxes():
     pred = geometry.remap_boxes(
         np.asarray([[[0.25, 0.25], [0.25, 0.75], [0.75, 0.25], [0.75, 0.75]]]), (10, 10), (20, 20)
