@@ -764,6 +764,32 @@ def test_documentbuilder_tables_without_content(words, boxes, grids, tables):
         assert page.blocks == [] and page.render() == ""
 
 
+@pytest.mark.parametrize("keep", [False, True])
+def test_documentbuilder_paragraph_gap(keep):
+    # A short subtitle below a wider name, then an unrelated line.
+    args = _word_args(
+        ["REP.", "PAUL", "LEONARD", "D-DAYTON", "Next"],
+        [
+            [0.10, 0.30, 0.19, 0.35],
+            [0.21, 0.30, 0.34, 0.35],
+            [0.36, 0.30, 0.60, 0.35],
+            [0.10, 0.41, 0.30, 0.46],
+            [0.10, 0.70, 0.35, 0.75],
+        ],
+        shape=(360, 480),
+    )
+    default = builder.DocumentBuilder(resolve_blocks=True, keep_reading_order=keep)(*args)
+    assert default.render() == "REP. PAUL LEONARD\n\nD-DAYTON\n\nNext"
+
+    doc = builder.DocumentBuilder(resolve_blocks=True, keep_reading_order=keep, paragraph_gap=1.5)(*args)
+    assert doc.render() == "REP. PAUL LEONARD\nD-DAYTON\n\nNext"
+    page = doc.pages[0]
+    assert [len(block.lines) for block in page.blocks] == ([2, 1] if keep else [1, 1, 1])
+    # A cached export must not override a change of spacing.
+    page.paragraph_gap = 0.8
+    assert page.render() == default.render()
+
+
 def test_documentbuilder_keep_reading_order():
     # Two columns of 3 lines each: a naive top-down sort interleaves the columns
     words = ["L0", "L1", "L2", "R0", "R1", "R2"]

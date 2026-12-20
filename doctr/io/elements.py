@@ -563,6 +563,8 @@ class Page(PageExportsMixin, Element):
 
     _exported_keys: list[str] = ["page_idx", "dimensions", "orientation", "language"]
     _children_names: list[str] = ["blocks", "layout", "tables", "formulas"]
+    # Reading-order preference, not part of the serialized page content.
+    paragraph_gap: float = 0.8
     blocks: list[Block] = []
     layout: list[LayoutElement] = []
     tables: list[Table] = []
