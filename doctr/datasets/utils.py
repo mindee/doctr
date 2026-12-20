@@ -70,8 +70,10 @@ def translate(
 
 
 # A LaTeX token: an environment delimiter (e.g. \begin{array}), a command (e.g. \frac, \operatorname*), a control
-# symbol (e.g. \{, \, or \\) or any other non-whitespace character
-_LATEX_TOKEN = re.compile(r"\\(?:begin|end)\s*\{[a-zA-Z]+\*?\}|\\[a-zA-Z]+\*?|\\.|\S", re.DOTALL)
+# symbol (e.g. \{, \, or \\) or any other non-whitespace character. A command name is made of letters only, so a star
+# after a command is a token of its own (\phi*\psi is \phi * \psi), except for the starred \operatorname*, which TeX
+# also reads with spaces before the star (as the spaces after any command name)
+_LATEX_TOKEN = re.compile(r"\\(?:begin|end)\s*\{[a-zA-Z]+\*?\}|\\operatorname\s*\*|\\[a-zA-Z]+|\\.|\S", re.DOTALL)
 
 
 def tokenize_latex(latex: str) -> list[str]:
@@ -93,8 +95,9 @@ def tokenize_latex(latex: str) -> list[str]:
     """
     tokens = []
     for tok in _LATEX_TOKEN.findall(latex):
-        if tok.startswith(("\\begin", "\\end")):
-            # Drop the whitespaces between an environment delimiter and its name (e.g. "\begin {array}")
+        if tok.startswith(("\\begin", "\\end", "\\operatorname")):
+            # Drop the whitespaces between an environment delimiter and its name (e.g. "\begin {array}"), or before the
+            # star of "\operatorname *"
             tok = re.sub(r"\s+", "", tok)
         elif len(tok) == 2 and tok[1].isspace():
             tok = "\\space"
