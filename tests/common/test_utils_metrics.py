@@ -744,6 +744,11 @@ def test_formula_metric():
     expected_bleu = np.exp(np.mean(np.log([17 / 18, 14 / 16, 11 / 14, 8 / 12])))
     assert summary["bleu"] == pytest.approx(expected_bleu)
 
+    # A star after a command is the same token, with or without a whitespace before it
+    metric.reset()
+    metric.update([r"\phi*\psi", r"\operatorname*{x}"], [r"\phi * \psi", r"\operatorname * { x }"])
+    assert metric.summary()["exact_match"] == 1.0
+
     # Brevity penalty
     metric.reset()
     metric.update(["a b c d e f g h"], ["a b c d"])

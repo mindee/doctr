@@ -208,6 +208,8 @@ def test_pre_transform_multiclass():
             r"\operatorname*{max}_x \, \{x\}",
             ["\\operatorname*", "{", "m", "a", "x", "}", "_", "x", "\\,", "\\{", "x", "\\}"],
         ],
+        # A star after another command is a token of its own, and TeX skips the spaces after a command name
+        [r"\phi*\psi + \operatorname *{x}", ["\\phi", "*", "\\psi", "+", "\\operatorname*", "{", "x", "}"]],
         [r"a\ b", ["a", "\\space", "b"]],
         ["  ", []],
     ],
