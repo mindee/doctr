@@ -512,6 +512,26 @@ def test_block_rotated_lines_from_dict():
     np.testing.assert_allclose(reloaded["blocks"][0]["geometry"], exported["blocks"][0]["geometry"], atol=1e-6)
 
 
+@pytest.mark.parametrize("element_kind", ["line", "block"])
+@pytest.mark.parametrize("rotated_first", [True, False])
+def test_mixed_word_geometries_enclose_straight_box(element_kind, rotated_first):
+    upright_box = ((0.125, 0.125), (0.875, 0.875))
+    diamond = np.array([[0.5, 0.375], [0.625, 0.5], [0.5, 0.625], [0.375, 0.5]])
+    orientation = {"value": 0, "confidence": None}
+    upright = elements.Word("upright", 0.9, upright_box, 0.9, orientation)
+    rotated = elements.Word("rotated", 0.9, diamond, 0.9, orientation)
+    words = [rotated, upright] if rotated_first else [upright, rotated]
+
+    if element_kind == "line":
+        enclosure = elements.Line(words)
+    else:
+        enclosure = elements.Block([elements.Line([word]) for word in words])
+
+    # Keep the existing representation chosen by the first geometry.
+    expected = [(0.125, 0.125), (0.875, 0.125), (0.875, 0.875), (0.125, 0.875)] if rotated_first else upright_box
+    np.testing.assert_allclose(enclosure.geometry, expected, rtol=0, atol=1e-6)
+
+
 def test_page():
     page = np.zeros((300, 200, 3), dtype=np.uint8)
     page_idx = 0

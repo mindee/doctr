@@ -172,7 +172,18 @@ def resolve_enclosing_rbbox(
     Returns:
         a (4, 2) array (enclosing rotated box)
     """
-    cloud: np.ndarray = np.concatenate(rbboxes, axis=0)
+    if isinstance(rbboxes, np.ndarray):
+        cloud = np.concatenate(rbboxes, axis=0)
+    else:
+        point_sets = []
+        for box in rbboxes:
+            corners = np.asarray(box)
+            if corners.shape == (2, 2):
+                # A straight box specifies opposite corners, not a two-point contour.
+                (xmin, ymin), (xmax, ymax) = corners
+                corners = np.asarray(bbox_to_polygon(((xmin, ymin), (xmax, ymax))), dtype=corners.dtype)
+            point_sets.append(corners)
+        cloud = np.concatenate(point_sets, axis=0)
     # Convert to absolute for minAreaRect
     rect = cv2.minAreaRect(cloud.astype(np.float32) * intermed_size)
     return order_points(cv2.boxPoints(rect) / intermed_size)
