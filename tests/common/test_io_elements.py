@@ -528,11 +528,7 @@ def test_mixed_word_geometries_enclose_straight_box(element_kind, rotated_first)
         enclosure = elements.Block([elements.Line([word]) for word in words])
 
     # Keep the existing representation chosen by the first geometry.
-    expected = (
-        [(0.125, 0.125), (0.875, 0.125), (0.875, 0.875), (0.125, 0.875)]
-        if rotated_first
-        else upright_box
-    )
+    expected = [(0.125, 0.125), (0.875, 0.125), (0.875, 0.875), (0.125, 0.875)] if rotated_first else upright_box
     np.testing.assert_allclose(enclosure.geometry, expected, rtol=0, atol=1e-6)
 
 
