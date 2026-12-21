@@ -594,8 +594,10 @@
 
 
 <span class="c1"># A LaTeX token: an environment delimiter (e.g. \begin{array}), a command (e.g. \frac, \operatorname*), a control</span>
-<span class="c1"># symbol (e.g. \{, \, or \\) or any other non-whitespace character</span>
-<span class="n">_LATEX_TOKEN</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"</span><span class="se">\\</span><span class="s2">(?:begin|end)\s*\{[a-zA-Z]+\*?\}|</span><span class="se">\\</span><span class="s2">[a-zA-Z]+\*?|</span><span class="se">\\</span><span class="s2">.|\S"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">DOTALL</span><span class="p">)</span>
+<span class="c1"># symbol (e.g. \{, \, or \\) or any other non-whitespace character. A command name is made of letters only, so a star</span>
+<span class="c1"># after a command is a token of its own (\phi*\psi is \phi * \psi), except for the starred \operatorname*, which TeX</span>
+<span class="c1"># also reads with spaces before the star (as the spaces after any command name)</span>
+<span class="n">_LATEX_TOKEN</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"</span><span class="se">\\</span><span class="s2">(?:begin|end)\s*\{[a-zA-Z]+\*?\}|</span><span class="se">\\</span><span class="s2">operatorname\s*\*|</span><span class="se">\\</span><span class="s2">[a-zA-Z]+|</span><span class="se">\\</span><span class="s2">.|\S"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">DOTALL</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="tokenize_latex">
@@ -619,8 +621,9 @@
 <span class="sd">    """</span>
     <span class="n">tokens</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">tok</span> <span class="ow">in</span> <span class="n">_LATEX_TOKEN</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">latex</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">tok</span><span class="o">.</span><span class="n">startswith</span><span class="p">((</span><span class="s2">"</span><span class="se">\\</span><span class="s2">begin"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">end"</span><span class="p">)):</span>
-            <span class="c1"># Drop the whitespaces between an environment delimiter and its name (e.g. "\begin {array}")</span>
+        <span class="k">if</span> <span class="n">tok</span><span class="o">.</span><span class="n">startswith</span><span class="p">((</span><span class="s2">"</span><span class="se">\\</span><span class="s2">begin"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">end"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">operatorname"</span><span class="p">)):</span>
+            <span class="c1"># Drop the whitespaces between an environment delimiter and its name (e.g. "\begin {array}"), or before the</span>
+            <span class="c1"># star of "\operatorname *"</span>
             <span class="n">tok</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\s+"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="n">tok</span><span class="p">)</span>
         <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">tok</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="n">tok</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">isspace</span><span class="p">():</span>
             <span class="n">tok</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">space"</span>
