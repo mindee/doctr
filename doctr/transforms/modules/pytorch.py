@@ -266,7 +266,7 @@ class GaussianNoise(torch.nn.Module):
 
     def forward(self, sample: Sample) -> Sample:
         x = sample.image
-        noise = self.mean + 2 * self.std * torch.rand(x.shape, device=x.device) - self.std
+        noise = self.mean + self.std * torch.randn(x.shape, device=x.device)
         if x.dtype == torch.uint8:
             image = (x + 255 * noise).round().clamp(0, 255).to(dtype=torch.uint8)
         else:
