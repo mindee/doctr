@@ -757,6 +757,9 @@ def synthesize_page(
         for cell in table.get("cells") or []
         if isinstance(cell, dict)
     ]
+    # The text detector skips the formula regions read by the formula model, so their LaTeX source
+    # only exists in the formulas
+    entries += [formula for formula in page.get("formulas") or [] if isinstance(formula, dict)]
     return _render(
         page,
         entries,

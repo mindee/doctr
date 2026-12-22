@@ -355,6 +355,18 @@ def test_synthesize_page_table_cells():
     assert rows.max() - rows.min() + 1 <= 25  # the cell box is 50px tall
 
 
+def test_synthesize_page_formulas():
+    page = {
+        "dimensions": (400, 800),
+        "blocks": [],
+        "formulas": [{"value": "E = m c ^ { 2 }", "confidence": 0.9, "geometry": ((0.1, 0.4), (0.6, 0.5))}],
+    }
+    render = reconstitution.synthesize_page(page)
+    _assert_valid_render(render, (400, 800))
+    # The LaTeX source is drawn where the formula was found
+    assert (render[140:220, 80:480] < 255).any()
+
+
 def test_synthesize_page_placeholders():
     # The grid of a table and the outline of an empty layout region are both placeholders: neither
     # is text the page holds, so neither may be drawn unless the caller asks for them
