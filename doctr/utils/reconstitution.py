@@ -4,6 +4,7 @@
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 import logging
 import math
+import textwrap
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -143,6 +144,42 @@ def _fit_font_size(
     except ValueError:  # pragma: no cover
         font_size = min_font_size
     return font_size
+
+
+def _wrap_value(
+    text: str,
+    box_w: int,
+    box_h: int,
+    font_family: str | None,
+    min_font_size: int,
+    max_font_size: int,
+) -> list[str]:
+    """Split a value at its spaces into the number of lines that lets it be drawn the largest."""
+    best, best_size = [text], _fit_font_size(text, box_w, box_h, font_family, min_font_size, max_font_size)
+    for count in range(2, len(text.split()) + 1):
+        lines = textwrap.wrap(text, math.ceil(len(text) / count), break_long_words=False, break_on_hyphens=False)
+        if box_h // len(lines) < min_font_size:
+            break
+        size = _fit_lines_font_size(lines, box_w, box_h, font_family, min_font_size, max_font_size)
+        if size > best_size:
+            best, best_size = lines, size
+    return best
+
+
+def _fit_lines_font_size(
+    lines: list[str],
+    box_w: int,
+    box_h: int,
+    font_family: str | None,
+    min_font_size: int,
+    max_font_size: int,
+) -> int:
+    """The largest font size at which every line fits its share of the box."""
+    if len(lines) > 1:
+        box_h //= len(lines)
+        # leave some room between the lines
+        max_font_size = max(min(max_font_size, 4 * box_h // 5), min_font_size)
+    return min(_fit_font_size(line, box_w, box_h, font_family, min_font_size, max_font_size) for line in lines)
 
 
 def _fit_line_font_size(
@@ -475,17 +512,18 @@ def _synthesize_value(
     bold: bool = False,
 ) -> None:
     """Draw a single value (a word entry, or a KIE prediction) inside its own box."""
-    text = str(entry["value"])
-    # Measure along the text direction, not on the axis-aligned bounding box
-    box_w = max(int(round(math.hypot((polygon[1][0] - polygon[0][0]) * w, (polygon[1][1] - polygon[0][1]) * h))), 1)
+    lines = entry.get("lines") or [str(entry["value"])]
+    box_w, _ = _box_size(polygon, w, h)
     font = _cached_font(font_family, font_size)
-    # Anchor on the middle of the leading edge, like the "lm" anchor of flat text
-    x = int(round(w * (polygon[0][0] + polygon[3][0]) / 2))
-    y = int(round(h * (polygon[0][1] + polygon[3][1]) / 2))
     stroke = _stroke(font_size, bold)
-    # stay inside the box, do not run into the next field
-    squeeze = min(1.0, box_w / _text_width(font, text, stroke))
-    _place_word(response, ImageDraw.Draw(response), text, font, (x, y), text_color, angle, squeeze, stroke)
+    for index, text in enumerate(lines):
+        # Anchor on the middle of the line's part of the leading edge, like the "lm" anchor of flat text
+        part = (index + 0.5) / len(lines)
+        x = int(round(w * ((1 - part) * polygon[0][0] + part * polygon[3][0])))
+        y = int(round(h * ((1 - part) * polygon[0][1] + part * polygon[3][1])))
+        # stay inside the box, do not run into the next field
+        squeeze = min(1.0, box_w / _text_width(font, text, stroke))
+        _place_word(response, ImageDraw.Draw(response), text, font, (x, y), text_color, angle, squeeze, stroke)
 
 
 def _draw_confidence(
@@ -579,6 +617,13 @@ def _entry_geometry(
     return polygon, angle, box
 
 
+def _box_size(polygon: list[tuple[float, float]], w: int, h: int) -> tuple[int, int]:
+    """Width and height of a box along its text direction, not of its axis-aligned bounding box."""
+    box_w = max(int(round(math.hypot((polygon[1][0] - polygon[0][0]) * w, (polygon[1][1] - polygon[0][1]) * h))), 1)
+    box_h = max(int(round(math.hypot((polygon[2][0] - polygon[1][0]) * w, (polygon[2][1] - polygon[1][1]) * h))), 1)
+    return box_w, box_h
+
+
 def _entry_font_size(
     entry: dict[str, Any],
     words: list[_Word],
@@ -592,9 +637,8 @@ def _entry_font_size(
     """The size this entry would like, before it is harmonized with the rest of the page."""
     if words:
         return _fit_line_font_size(words, font_family, min_font_size, max_font_size)
-    box_w = max(int(round(math.hypot((polygon[1][0] - polygon[0][0]) * w, (polygon[1][1] - polygon[0][1]) * h))), 1)
-    box_h = max(int(round(math.hypot((polygon[2][0] - polygon[1][0]) * w, (polygon[2][1] - polygon[1][1]) * h))), 1)
-    return _fit_font_size(str(entry["value"]), box_w, box_h, font_family, min_font_size, max_font_size)
+    lines = entry.get("lines") or [str(entry["value"])]
+    return _fit_lines_font_size(lines, *_box_size(polygon, w, h), font_family, min_font_size, max_font_size)
 
 
 def _page_size(page: dict[str, Any]) -> tuple[int, int]:
@@ -641,6 +685,11 @@ def _render(
                 _draw_confidence(response, entry, box, font_family)
             continue
         try:
+            if entry.get("wrap"):
+                lines = _wrap_value(
+                    str(entry["value"]), *_box_size(polygon, w, h), font_family, min_font_size, max_font_size
+                )
+                entry = {**entry, "lines": lines}
             size = _entry_font_size(entry, words, polygon, w, h, font_family, min_font_size, max_font_size)
         except Exception as exc:
             logger.warning(f"Could not size entry: {exc}")
@@ -648,10 +697,10 @@ def _render(
         prepared.append((entry, polygon, angle, box, words, size))
 
     # The grid of a table, and the outline of a region holding no text of its own - a picture, a
-    # formula, a region the predictor was told to ignore - are both stand-ins for structure the page
-    # carries but its text does not. Neither is content, so both are drawn only when the caller asks
-    # for placeholders, and then in a tone leaning towards the page itself so they stay quiet under
-    # the text that is laid over them.
+    # formula that was not recognized, a region the predictor was told to ignore - are both stand-ins
+    # for structure the page carries but its text does not. Neither is content, so both are drawn only
+    # when the caller asks for placeholders, and then in a tone leaning towards the page itself so they
+    # stay quiet under the text that is laid over them.
     (back_r, back_g, back_b), (fore_r, fore_g, fore_b) = background_color, text_color
     faint = ((2 * back_r + fore_r) // 3, (2 * back_g + fore_g) // 3, (2 * back_b + fore_b) // 3)
     filled: list[tuple[int, int]] = []
@@ -680,7 +729,8 @@ def _render(
     sizes = [size for *_, size in prepared]
     # A page that is nothing but a table - a cropped invoice, a receipt - has no body text to borrow a size from,
     # so half the height of the row stands in for the padding a cell carries.
-    body = [size for (entry, *_), size in zip(prepared, sizes) if "row_start" not in entry]
+    # Only entries with words are body text: a formula often has a tall box, and would raise that size.
+    body = [size for (*_, words, _), size in zip(prepared, sizes) if words]
     page_size = int(np.median(body)) if body else 0
     for index, ((entry, _, _, box, _, _), size) in enumerate(zip(prepared, sizes)):
         if "row_start" not in entry:
@@ -757,6 +807,9 @@ def synthesize_page(
         for cell in table.get("cells") or []
         if isinstance(cell, dict)
     ]
+    # The text detector skips the formula regions read by the formula model, so their LaTeX source
+    # only exists in the formulas
+    entries += [{**formula, "wrap": True} for formula in page.get("formulas") or [] if isinstance(formula, dict)]
     return _render(
         page,
         entries,

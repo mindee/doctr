@@ -355,6 +355,53 @@ def test_synthesize_page_table_cells():
     assert rows.max() - rows.min() + 1 <= 25  # the cell box is 50px tall
 
 
+def test_synthesize_page_formulas():
+    page = {
+        "dimensions": (400, 800),
+        "blocks": [],
+        "formulas": [{"value": "E = m c ^ { 2 }", "confidence": 0.9, "geometry": ((0.1, 0.4), (0.6, 0.5))}],
+    }
+    render = reconstitution.synthesize_page(page)
+    _assert_valid_render(render, (400, 800))
+    # The LaTeX source is drawn where the formula was found
+    assert (render[140:220, 80:480] < 255).any()
+
+
+def test_synthesize_page_formulas_keep_cell_size():
+    # The formulas are not body text: they must not change the size of the table cells
+    cells = [
+        {
+            "value": "cell",
+            "confidence": 0.9,
+            "row_start": row,
+            "geometry": ((0.1, 0.6 + 0.05 * row), (0.4, 0.65 + 0.05 * row)),
+        }
+        for row in range(3)
+    ]
+    page = {"dimensions": (800, 800), "blocks": [], "tables": [{"cells": cells}]}
+    formulas = [
+        {"value": "x = y", "confidence": 0.9, "geometry": ((0.3, 0.1 * idx), (0.7, 0.1 * idx + 0.09))}
+        for idx in range(1, 5)
+    ]
+    expected = reconstitution.synthesize_page(page)
+    render = reconstitution.synthesize_page({**page, "formulas": formulas})
+    np.testing.assert_array_equal(render[480:], expected[480:])
+
+
+def test_synthesize_page_long_formula_is_wrapped():
+    # A long formula in a tall box is drawn over several lines that stay in the box
+    value = " + ".join(f"x _ {{ {idx} }} ^ {{ 2 }}" for idx in range(20))
+    page = {
+        "dimensions": (400, 800),
+        "blocks": [],
+        "formulas": [{"value": value, "confidence": 0.9, "geometry": ((0.1, 0.25), (0.725, 0.75))}],
+    }
+    ink = (reconstitution.synthesize_page(page) < 255).any(axis=-1)
+    rows = ink.any(axis=1)
+    assert np.count_nonzero(rows[1:] & ~rows[:-1]) > 1
+    assert ink[100:300, 80:580].sum() == ink.sum()
+
+
 def test_synthesize_page_placeholders():
     # The grid of a table and the outline of an empty layout region are both placeholders: neither
     # is text the page holds, so neither may be drawn unless the caller asks for them
