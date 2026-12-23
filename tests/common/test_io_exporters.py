@@ -550,6 +550,17 @@ def test_markdown_finalize_line(line, expected):
         ("Wait... 12....", "Wait&#46;.. 12&#46;&#46;.."),
         ("D'LA it's 'quoted' 5'7", "D&#39;LA it&#39;s 'quoted' 5&#39;7"),
         ("(c) (A) a-b 1..2", "(c) (A) a-b 1..2"),
+        # An index term: the parentheses would be dropped, and with three of them the text too
+        ("f((x+1)(y+2))", "f&#40;(x&#43;1)(y&#43;2))"),
+        ("(((note)))", "&#40;&#40;(note)))"),
+        # A character reference would be replaced with its character
+        ("&copy; 2024 R&D", "&#38;copy; 2024 R&D"),
+        # The marker of a description list, also made by the ";" that ends a character reference
+        ("Total:: 5", "Total&#58;: 5"),
+        ("2001:db8::", "2001:db8&#58;:"),
+        ("done ;;", "done ;&#59;"),
+        ("int a[10];", "int a&#91;10&#93;&#59;"),
+        ("std::cout a;b; c", "std::cout a;b; c"),
     ],
 )
 def test_asciidoc_escape_text(text, expected):
@@ -571,6 +582,13 @@ def test_asciidoc_escape_text(text, expected):
         ("2022 was a year", "2022 was a year"),
         ("'90s music", "'90s music"),
         ("'tis", "'tis"),
+        # An attribute entry and the delimiter of a nested table would be left out
+        (":name: John", "{empty}:name: John"),
+        (":name:", "{empty}:name:"),
+        ("!===", "{empty}!==="),
+        (":) hello", ":) hello"),
+        ("10:30: start", "10:30: start"),
+        ("! warning", "! warning"),
     ],
 )
 def test_asciidoc_finalize_line(line, expected):
