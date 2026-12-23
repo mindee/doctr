@@ -8,7 +8,7 @@ the library interacts with the system.
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `DOCTR_CACHE_DIR` | `~/.cache/doctr` | Where downloaded model weights (`models/`) and datasets (`datasets/`) are stored |
-| `DOCTR_MULTIPROCESSING_DISABLE` | unset | Set to `TRUE` to disable the thread pools used for data processing, e.g. where `/dev/shm` is not writable |
+| `DOCTR_MULTIPROCESSING_DISABLE` | unset | Set to `TRUE` to disable data processing thread pools and OCR and KIE page workers, e.g. where `/dev/shm` is not writable |
 
 ## Model cache
 

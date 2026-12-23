@@ -26,6 +26,7 @@ from .._utils import estimate_orientation, mask_boxes, rectify_crops, rectify_lo
 from ..classification import crop_orientation_predictor, font_style_predictor, page_orientation_predictor
 from ..classification.predictor import FontStylePredictor, OrientationPredictor
 from ..detection.predictor import DetectionPredictor
+from ._parallel import check_workers, parallel_pages, worker_count
 
 __all__ = ["_OCRPredictor"]
 
@@ -59,9 +60,8 @@ class _OCRPredictor:
             be masked out (filled with black) before passing the pages to the detection/recognition modules.
         preserve_original_coords: if True and straighten_pages is True, bounding boxes are mapped back to the
             original page coordinates. Useful for redaction and annotation.
-        page_chunk_size: the maximum number of pages processed at once for lazy page sources
-            (cf. `DocumentFile.from_pdf(..., lazy=True)`), iterators and :meth:`stream`, so that the memory footprint
-            does not grow with the number of pages. Lists and tuples of pages are processed in a single pass.
+        page_chunk_size: maximum pages per chunk for lazy page sources, iterators, :meth:`stream` and calls with
+            page workers. By default, a direct call processes lists and tuples in one pass.
         detect_font_style: if True, the font style of each word (bold, italic, underline, strikethrough, colors, font
             category, handwriting and closest font family) is classified and added to the predictions. Doing so will
             slightly deteriorate the overall latency.
@@ -126,24 +126,52 @@ class _OCRPredictor:
         self,
         pages: Sequence[np.ndarray] | Iterable[np.ndarray],
         on_error: OnPageError = "raise",
+        *,
+        workers: int = 0,
         **kwargs: Any,
     ) -> Document:
-        """Predict on any input: pages held in memory are processed in a single pass, exactly as before (hooks
-        receive all the pages at once), lazy page sources and iterators chunk by chunk"""
+        """Process in-memory pages in one pass by default. Stream lazy inputs and parallel calls by chunk."""
         _check_on_error(on_error)
+        check_workers(workers)
         if isinstance(pages, (list, tuple, np.ndarray)):
-            # Nothing to decode, hence nothing to skip
+            count = worker_count(self, pages, self.page_chunk_size, workers, kwargs)
+            if count:
+                results = parallel_pages(self, pages, self.page_chunk_size, count, on_error)
+                return self._document_cls(pages=list(results))
             return self._predict_pages(list(pages), **kwargs)
-        # The KIE predictors stream KIE pages into a KIE document
+        if workers:
+            kwargs["workers"] = workers
         return self._document_cls(pages=list(self.stream(pages, on_error=on_error, **kwargs)))  # ty: ignore[invalid-argument-type]
 
+    def _predict_chunk(self, items: list[Any], **kwargs: Any) -> list[Page | KIEPage | _UnreadablePage]:
+        """Keep unreadable pages in their original positions until the caller consumes them."""
+        images = [item for item in items if not isinstance(item, _UnreadablePage)]
+        predictions = self._predict_pages(images, **kwargs).pages if images else []
+        return self._restore_errors(items, predictions)
+
     @staticmethod
-    def _skip_page(on_error: OnPageError, page_idx: int, error: Exception) -> None:
-        """Report a page of the input that cannot be read, and is left out of the predictions"""
-        if callable(on_error):
-            on_error(page_idx, error)
-        else:
-            logger.warning(f"Skipping the page at index {page_idx} of the input, which cannot be read: {error}")
+    def _restore_errors(items: list[Any], results: Iterable[Any]) -> list[Page | KIEPage | _UnreadablePage]:
+        predictions = iter(results)
+        return [item if isinstance(item, _UnreadablePage) else next(predictions) for item in items]
+
+    @staticmethod
+    def _number_pages(
+        results: list[Page | KIEPage | _UnreadablePage], offset: int, on_error: OnPageError
+    ) -> Iterator[Page | KIEPage]:
+        """Deliver errors and predictions in input order, including gaps for skipped pages."""
+        for index, page in enumerate(results, start=offset):
+            if isinstance(page, _UnreadablePage):
+                if on_error == "raise":
+                    raise page.error
+                if callable(on_error):
+                    on_error(index, page.error)
+                else:
+                    logger.warning(
+                        f"Skipping the page at index {index} of the input, which cannot be read: {page.error}"
+                    )
+                continue
+            page.page_idx = index
+            yield page
 
     def stream(
         self,
@@ -151,11 +179,13 @@ class _OCRPredictor:
         page_chunk_size: int | None = None,
         prefetch_pages: bool = True,
         on_error: OnPageError = "raise",
+        *,
+        workers: int = 0,
         **kwargs: Any,
     ) -> Iterator[Page | KIEPage]:
         """Predict on a document of any length, yielding the pages one by one as soon as they are processed
 
-        The pages are processed by chunks of `page_chunk_size`. For lazy page sources and iterators, the next chunk
+        Pages are processed in chunks of `page_chunk_size`. By default, for lazy sources and iterators the next chunk
         is decoded in a background thread while the current one goes through the models, and only the pages of the
         chunks in flight are held in memory, so that a 1000+ page PDF or a folder of 100k images can be processed
         with a bounded memory footprint. In-memory inputs (lists, tuples, arrays) have nothing to decode: they are
@@ -181,11 +211,15 @@ class _OCRPredictor:
             pages: a list of pages, a lazy page source (cf. `DocumentFile.from_pdf(..., lazy=True)`) or any
                 iterable of pages (e.g. a generator)
             page_chunk_size: the number of pages processed at once (defaults to the `page_chunk_size` of the predictor)
-            prefetch_pages: whether the next chunk of pages is decoded in a background thread (only applies to lazy
-                page sources and iterators: in-memory inputs are never prefetched)
+            prefetch_pages: allow reading ahead for lazy page sources and iterators. Setting this to False also
+                disables page workers.
             on_error: what to do with a page of a lazy page source that cannot be read: "raise" (default) the error,
                 "skip" the page with a warning, or a callable to skip it and call with the index of the page and the
                 error. Errors raised by an iterator (e.g. a generator) end it: they are always raised.
+            workers: maximum number of CPU processes for page preparation and postprocessing. The models stay
+                in the calling process. Values 0 (default) and 1 start no workers. For nonempty inputs of known
+                size, docTR warns if there are fewer chunks than requested workers. A single known chunk runs locally.
+                With two or more workers, docTR queues up to two chunks per worker and reads one chunk ahead.
             **kwargs: keyword arguments forwarded to the sub-predictors (as for a regular call)
 
         Returns:
@@ -193,11 +227,15 @@ class _OCRPredictor:
             whole input. For lazy page sources, the predicted pages hold a reference to their image instead of the
             image itself: `page.page` decodes it again on access. Pages transformed by the pipeline (e.g. with
             `straighten_pages=True`) cannot be read again from the source: they keep their transformed image, as
-            for in-memory inputs. Stopping the iteration early (e.g. with `break`) stops decoding ahead after the
-            page in progress.
+            for in-memory inputs. Close a partially consumed stream to release its resources.
         """
         _check_on_error(on_error)
+        check_workers(workers)
         chunk_size = self.page_chunk_size if page_chunk_size is None else page_chunk_size
+        count = worker_count(self, pages, chunk_size, workers, kwargs, prefetch_pages)
+        if count:
+            yield from parallel_pages(self, pages, chunk_size, count, on_error)
+            return
         source = pages if isinstance(pages, PageSource) else None
         # Unreadable pages of a source are replaced by placeholders: the iteration goes on when they are skipped, and
         # otherwise the error is raised at their position, once the readable pages before them are yielded
@@ -208,22 +246,14 @@ class _OCRPredictor:
         offset = 0
         try:
             for chunk in chunks:
-                images = [item for item in chunk if not isinstance(item, _UnreadablePage)]
-                predicted = iter(self._predict_pages(images, **kwargs).pages if images else [])
-                for local_idx, item in enumerate(chunk):
-                    page_idx = offset + local_idx
-                    if isinstance(item, _UnreadablePage):
-                        if on_error == "raise":
-                            raise item.error
-                        self._skip_page(on_error, page_idx, item.error)
-                        continue
-                    page = next(predicted)
-                    page.page_idx = page_idx
+                results = self._predict_chunk(chunk, **kwargs)
+                for page in self._number_pages(results, offset, on_error):
+                    item = chunk[page.page_idx - offset]
                     # Unchanged pages are decoded again from their input on access (the pages of an in-memory part
                     # of the source are kept as is). Transformed ones (e.g. straightened) keep their image, exactly
                     # as for in-memory inputs
                     if source is not None and page.page is item:
-                        ref = source._page_ref(page_idx)
+                        ref = source._page_ref(page.page_idx)
                         if ref is not None:
                             page.page = ref
                     yield page

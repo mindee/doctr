@@ -1,19 +1,32 @@
 import json
 import logging
+import multiprocessing as mp
 import pickle
 import threading
 import time
+import warnings
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
+import pypdfium2 as pdfium
 import pytest
+import torch
 from torch import nn
 
 from doctr import models
 from doctr.file_utils import CLASS_NAME
-from doctr.io import ConcatSource, Document, DocumentFile, FigureEncoder, PageDecodeError, crop_layout_region
+from doctr.io import (
+    ConcatSource,
+    Document,
+    DocumentFile,
+    FigureEncoder,
+    ImageSource,
+    PageDecodeError,
+    crop_layout_region,
+)
 from doctr.io.elements import KIEDocument, KIEPage, LayoutElement, Page, Table
 from doctr.models import detection, layout, recognition
 from doctr.models.classification import mobilenet_v3_small_crop_orientation, mobilenet_v3_small_page_orientation
@@ -23,8 +36,9 @@ from doctr.models.detection.zoo import detection_predictor
 from doctr.models.kie_predictor import KIEPredictor
 from doctr.models.layout.predictor import LayoutPredictor
 from doctr.models.layout.zoo import layout_predictor
-from doctr.models.predictor import OCRPredictor
+from doctr.models.predictor import OCRPredictor, _parallel
 from doctr.models.preprocessor import PreProcessor
+from doctr.models.recognition.crnn.pytorch import CTCPostProcessor
 from doctr.models.recognition.predictor import RecognitionPredictor
 from doctr.models.recognition.zoo import recognition_predictor
 from doctr.models.table_structure import LynxTSR, TableCenterNet
@@ -1451,6 +1465,428 @@ def test_standalone_predictors_lazy_inputs(tmp_path, name):
 
     with pytest.raises(ValueError, match="chunk_size"):
         _standalone_predictor(name, chunk_size=0)
+
+
+_parallel_devices = pytest.mark.parametrize(
+    "device",
+    ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))],
+)
+
+
+@_parallel_devices
+@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
+def test_parallel_pages(predictor_cls, device):
+    predictor = predictor_cls(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    ).to(device)
+    images = _value_pages(5)
+    reference = list(predictor.stream(images))
+    threads = torch.get_num_threads()
+    for workers in (0, 1):
+        assert predictor(images).export() == predictor(images, workers=workers).export()
+        assert torch.get_num_threads() == threads
+    post = predictor.det_predictor.model.postprocessor
+    assert not predictor.det_predictor.model.exportable
+    before = set(mp.active_children())
+    stream = predictor.stream(iter(images), workers=2)
+    first = next(stream)
+    assert first.page is images[0]
+    assert set(mp.active_children()) - before
+    assert torch.get_num_threads() == threads
+    pages = [first, *stream]
+    assert [page.export() for page in pages] == [page.export() for page in reference]
+    assert all(page.page is image for page, image in zip(pages, images, strict=True))
+    assert predictor.det_predictor.model.postprocessor is post
+    assert not predictor.det_predictor.model.exportable
+    assert not set(mp.active_children()) - before
+    for invalid in (-1, 1.5, True, np.int64(2)):
+        with pytest.raises(ValueError, match="workers"):
+            predictor(images, workers=invalid)
+
+
+@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
+def test_parallel_worker_warning(predictor_cls):
+    predictor = predictor_cls(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    images = _value_pages(4)
+    reference = [page.export() for page in predictor.stream(images)]
+    with pytest.warns(models.PageWorkerWarning, match="fewer page chunks") as caught:
+        pages = predictor(images, workers=3).pages
+    assert len(caught) == 1 and caught[0].filename == __file__
+    assert [page.export() for page in pages] == reference
+    source = DocumentFile.from_images([cv2.imencode(".png", images[0])[1].tobytes()], lazy=True)
+    with pytest.warns(models.PageWorkerWarning, match="one chunk") as caught:
+        predictor(source, workers=2)
+    assert len(caught) == 1 and caught[0].filename == __file__
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", models.PageWorkerWarning)
+        assert not predictor([], workers=3).pages
+        for workers in (0, 1):
+            assert predictor(images[:2], workers=workers).export() == predictor(images[:2]).export()
+
+        # A caller can catch the warning before any workers start, even with a per-call chunk size.
+        stream = predictor.stream(images, page_chunk_size=4, workers=3)
+        with pytest.raises(models.PageWorkerWarning, match="one chunk"):
+            next(stream)
+        assert [p.export() for p in predictor.stream(images, workers=2)] == reference
+
+    # Passing more pages would not help if the configuration itself disables workers.
+    with pytest.warns(models.PageWorkerWarning, match="prefetch_pages=False") as caught:
+        list(predictor.stream(images[:2], workers=3, prefetch_pages=False))
+    assert len(caught) == 1 and caught[0].filename == __file__
+
+
+@pytest.mark.parametrize("kind", ["tuple", "array", "mixed"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_parallel_inputs(kind, stream, mock_pdf, tmp_path):
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    if kind == "mixed":
+
+        class CroppedImages(ImageSource):
+            def _load(self, idx):
+                return super()._load(idx)[:30]
+
+        # A local renderer is valid but cannot be pickled into a spawned process.
+        def render(*args, **kwargs):
+            return pdfium.PdfBitmap.new_native(*args, **kwargs)
+
+        path = tmp_path / "page.png"
+        cv2.imwrite(str(path), _value_pages(1)[0])
+        inputs = ConcatSource([
+            CroppedImages([path]),
+            DocumentFile.from_pdf(mock_pdf, lazy=True, scale=0.1),
+            DocumentFile.from_images([path, path.read_bytes()], lazy=True, output_size=(52, 75)),
+            DocumentFile.from_pdf(Path(mock_pdf).read_bytes(), lazy=True, scale=0.1, bitmap_maker=render),
+            _value_pages(1),
+        ])[::-1]
+    elif kind == "tuple":
+        inputs = tuple(_value_pages(5))
+    else:
+        inputs = np.stack([image[:60] for image in _value_pages(5)])
+
+    expected = [page.export() for page in predictor.stream(inputs)]
+    result = list(predictor.stream(inputs, workers=2)) if stream else predictor(inputs, workers=2).pages
+    assert [page.export() for page in result] == expected
+    assert [page.page_idx for page in result] == list(range(len(inputs)))
+    assert all(np.array_equal(page.page, inputs[page.page_idx]) for page in result)
+
+
+def test_parallel_generator_waits_for_prediction():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=1
+    )
+    received = threading.Event()
+
+    def frames():
+        first, second = _value_pages(2)
+        yield first
+        # A live source may need the previous prediction before producing the next frame.
+        assert received.wait(timeout=20)
+        yield second
+
+    stream = predictor.stream(frames(), workers=2)
+    assert next(stream).page_idx == 0
+    received.set()
+    assert [page.page_idx for page in stream] == [1]
+
+
+@pytest.mark.parametrize(
+    "register", [nn.modules.module.register_module_forward_hook, nn.modules.module.register_module_forward_pre_hook]
+)
+def test_parallel_global_hooks(register):
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    calls = []
+
+    def observe(module, args, *output):
+        if isinstance(module, DetectionPredictor):
+            calls.append(len(args[0]))
+
+    with register(observe), pytest.warns(models.PageWorkerWarning, match="global forward hooks.*Ignoring workers=2"):
+        predictor(_value_pages(5), workers=2)
+    assert calls == [5]
+
+
+@_parallel_devices
+def test_parallel_multiclass_maps(device):
+    # Four probability maps need more space than the three input channels.
+    model = detection.fast_tiny(pretrained=False, pretrained_backbone=False, class_names=["a", "b", "c", "d"])
+    model.postprocessor.bin_thresh = model.postprocessor.box_thresh = 0.0
+    predictor = KIEPredictor(
+        detection_predictor(_small_inputs(model, 128), batch_size=2, assume_straight_pages=False),
+        _standalone_predictor("recognition"),
+        assume_straight_pages=False,
+        detect_orientation=True,
+        disable_page_orientation=True,
+        disable_crop_orientation=True,
+        page_chunk_size=3,
+    )
+    predictor.page_orientation_predictor = _standalone_predictor("page_orientation")
+    predictor.to(device)
+    # Each worker reuses the buffer for batches of two and one. Compare identical chunk boundaries.
+    images = _value_pages(7)
+    reference = [page.export() for page in predictor.stream(images)]
+    result = predictor(images, workers=2)
+    assert [page.export() for page in result.pages] == reference
+
+
+@_parallel_devices
+@pytest.mark.parametrize("arch", ["parseq", "viptr_tiny"])
+def test_parallel_recognition(device, arch):
+    det = _standalone_predictor("detection")
+    # Ensure untrained weights produce a crop on each page so the recognizer runs.
+    det.model.postprocessor.bin_thresh = det.model.postprocessor.box_thresh = 0.0
+    reco = recognition_predictor(recognition.__dict__[arch](pretrained=False, pretrained_backbone=False), batch_size=2)
+    predictor = OCRPredictor(det, reco, page_chunk_size=2)
+    predictor.font_style_predictor = models.font_style_predictor(pretrained=False)
+    predictor.to(device)
+    images = _value_pages(5)
+    reference = [page.export() for page in predictor.stream(images)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", models.PageWorkerWarning)
+        result = predictor(images, workers=2)
+    assert [page.export() for page in result.pages] == reference
+
+
+def test_parallel_page_errors(tmp_path):
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    images = [cv2.imencode(".png", page)[1].tobytes() for page in _value_pages(5)]
+    # The caller reads bytes, while a worker decodes the path with a valid header and truncated data.
+    path = tmp_path / "corrupted.png"
+    path.write_bytes(images[3][:60])
+    images[1], images[3] = b"corrupted", path
+    source = DocumentFile.from_images(images, lazy=True)
+    before = set(mp.active_children())
+    stream = predictor.stream(source, workers=2)
+    assert next(stream).page_idx == 0
+    with pytest.raises(PageDecodeError) as error:
+        next(stream)
+    assert isinstance(error.value.__cause__, ValueError)
+    assert not set(mp.active_children()) - before
+
+    skipped = []
+    result = predictor(source, workers=2, on_error=lambda idx, exc: skipped.append((idx, exc)))
+    assert [(idx, type(exc)) for idx, exc in skipped] == [(1, PageDecodeError), (3, PageDecodeError)]
+    assert "ValueError" in skipped[1][1].__notes__[0]
+    assert [page.page_idx for page in result.pages] == [0, 2, 4]
+    assert np.array_equal(result.pages[1].page, source[2])
+    assert result.export() == predictor(source, on_error="skip").export()
+    unreadable = DocumentFile.from_images([b"bad", b"bad", images[0]], lazy=True)
+    assert [page.page_idx for page in predictor.stream(unreadable, workers=2, on_error="skip")] == [2]
+
+    stream = predictor.stream(source, workers=2)
+    next(stream)
+    stream.close()
+    assert not set(mp.active_children()) - before
+    with pytest.raises(ValueError, match="incorrect input shape"):
+        predictor([*_value_pages(4), np.zeros((2, 2))], workers=2)
+    assert not set(mp.active_children()) - before
+
+
+def test_parallel_close_releases_input():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    closed = threading.Event()
+
+    def source():
+        try:
+            yield from _value_pages(20)
+        finally:
+            closed.set()
+
+    pages = source()  # Keep a reference so garbage collection cannot hide a missing close.
+    stream = predictor.stream(pages, workers=2)
+    assert next(stream).page_idx == 0
+    assert not closed.is_set()
+    stream.close()
+    assert closed.is_set()
+
+
+def test_parallel_iterator_failure():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+
+    def broken(n):
+        yield from _value_pages(n)
+        raise RuntimeError("unavailable frame")
+
+    # Deliver only full chunks before the iterator fails, as in the sequential path.
+    for count in (1, 3):
+        stream = predictor.stream(broken(count), workers=2)
+        if count == 3:
+            assert [next(stream).page_idx, next(stream).page_idx] == [0, 1]
+        with pytest.raises(RuntimeError, match="unavailable frame"):
+            next(stream)
+
+
+@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
+@pytest.mark.parametrize("inplace", [False, True])
+def test_parallel_compiled_models(predictor_cls, inplace):
+    predictor = predictor_cls(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    if inplace:
+        predictor.det_predictor.model.compile(backend="eager")
+    else:
+        predictor.det_predictor.model = torch.compile(predictor.det_predictor.model, backend="eager")
+    pages = _value_pages(3)
+    reference = predictor(pages).export()
+    with pytest.warns(models.PageWorkerWarning, match="compiled module.*Ignoring workers=2"):
+        assert predictor(pages, workers=2).export() == reference
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
+def test_parallel_bfloat16(predictor_cls):
+    if not torch.cuda.is_bf16_supported(including_emulation=False):
+        pytest.skip("needs native BF16 support")
+    det = _standalone_predictor("detection")
+    det.model.postprocessor.bin_thresh = det.model.postprocessor.box_thresh = 0.0
+    predictor = predictor_cls(det, _standalone_predictor("recognition"), page_chunk_size=2).cuda().bfloat16()
+    images = _value_pages(5)
+    reference = [page.export() for page in predictor.stream(images)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", models.PageWorkerWarning)
+        assert [page.export() for page in predictor.stream(images, workers=2)] == reference
+
+
+def test_parallel_unsupported_configuration():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    images = _value_pages(3)
+    # Raising on the warning must prevent inference and worker startup.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", models.PageWorkerWarning)
+        with torch.autocast("cpu"), pytest.raises(models.PageWorkerWarning, match="mixed precision"):
+            predictor(images, workers=2)
+        det = predictor.det_predictor.model
+        det.half()
+        with pytest.raises(models.PageWorkerWarning, match="detector precision"):
+            predictor(images, workers=2)
+        det.float().exportable = True
+        with pytest.raises(models.PageWorkerWarning, match="export mode"):
+            predictor(images, workers=2)
+        det.exportable = False
+        det.feat_extractor.train()
+        with pytest.raises(models.PageWorkerWarning, match="training mode"):
+            predictor(images, workers=2)
+
+
+@_parallel_devices
+def test_parallel_model_error(device, monkeypatch):
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    ).to(device)
+    images = _value_pages(5)
+    before = set(mp.active_children())
+    # Only the last chunk has one page. Other chunks may still have outstanding model requests.
+    detector = predictor.det_predictor.model
+    forward = type(detector).forward
+
+    def fail_last(model, batch, **kwargs):
+        if len(batch) == 1:
+            raise RuntimeError("detection failed")
+        return forward(model, batch, **kwargs)
+
+    monkeypatch.setattr(type(detector), "forward", fail_last)
+    stream = predictor.stream(images, workers=2)
+    assert [next(stream).page_idx for _ in range(4)] == list(range(4))
+    with pytest.raises(RuntimeError, match="detection failed"):
+        next(stream)
+    assert not set(mp.active_children()) - before
+
+
+class _ExitingWorker(nn.Module):
+    def _predict_chunk(self, items):
+        raise SystemExit(1)
+
+
+def test_parallel_worker_exit():
+    before = set(mp.active_children())
+    with (
+        pytest.raises(RuntimeError, match="worker exited unexpectedly"),
+        _parallel._workers(_ExitingWorker(), 2) as pipes,
+    ):
+        next(_parallel._run_chunks(pipes, {}, [0], 1))
+    assert not set(mp.active_children()) - before
+
+
+def test_parallel_fallback():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    pages = _value_pages(5)
+    reference = predictor(pages).export()
+    calls = []
+    handle = predictor.det_predictor.register_forward_pre_hook(lambda module, args: calls.append(len(args[0])))
+    with pytest.warns(models.PageWorkerWarning, match="forward hooks.*Ignoring workers=2"):
+        assert predictor(pages, workers=2).export() == reference
+    assert calls == [5]
+    handle.remove()
+
+    class Custom(PreProcessor):
+        def __call__(self, pages):
+            calls.append(len(pages))
+            return super().__call__(pages)
+
+    original = predictor.det_predictor.pre_processor
+    custom = Custom((64, 64), batch_size=original.batch_size)
+    custom.resize, custom.normalize = original.resize, original.normalize
+    predictor.det_predictor.pre_processor = custom
+    with pytest.warns(models.PageWorkerWarning, match="custom module.*Ignoring workers=2"):
+        assert predictor(pages, workers=2).export() == reference
+    assert calls == [5, 5]
+
+
+@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
+def test_parallel_custom_postprocessing(predictor_cls, monkeypatch):
+    predictor = predictor_cls(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    pages = _value_pages(5)
+    reco = predictor.reco_predictor
+    decoder = reco.model.postprocessor
+
+    class CustomDecoder(CTCPostProcessor):
+        def __call__(self, logits):
+            return [("custom", 1.0)] * len(logits)
+
+    for target, name, value in (
+        (predictor, "doc_builder", lambda *args, builder=predictor.doc_builder, **kw: builder(*args, **kw)),
+        (predictor.det_predictor.model.postprocessor, "bitmap_to_boxes", lambda *args, **kw: np.empty((0, 5))),
+        (reco.model, "postprocessor", CustomDecoder(decoder.vocab)),
+        (decoder, "ctc_best_path", lambda logits, **kwargs: [("custom", 1.0)] * len(logits)),
+        (decoder, "confidence_aggregation", lambda scores: 0.5),
+        (reco, "split_confidence_aggregation", lambda scores: 0.5),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(target, name, value)
+            reference = predictor(pages).export()
+            with pytest.warns(models.PageWorkerWarning, match="postprocessing.*Ignoring workers=2"):
+                assert predictor(pages, workers=2).export() == reference
+
+
+def test_parallel_hooks(monkeypatch):
+    predictor = _value_predictor(OCRPredictor, page_chunk_size=2)
+    images = _value_pages(5)
+    calls = []
+    predictor.add_hook(lambda boxes: calls.append(len(boxes)) or boxes)
+    with pytest.warns(models.PageWorkerWarning, match="predictor hooks.*Ignoring workers=2"):
+        predictor(images, workers=2)
+    assert calls == [5]
+    monkeypatch.setenv("DOCTR_MULTIPROCESSING_DISABLE", "TRUE")
+    predictor(images, workers=2)
+    assert calls == [5, 5]
 
 
 def test_detection_predictor_lazy_inputs_return_maps(tmp_path):

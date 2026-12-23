@@ -139,15 +139,16 @@ print(len(doc), doc[0].shape)  # only the first page is rendered
 result = predictor(doc)  # one call, a bounded memory footprint
 ```
 
-The predictor processes a page source chunk by chunk (`page_chunk_size` pages at a time, 32 by default), and decodes
-the next chunk in a background thread while the models run on the current one. The pages of the returned
+By default, the predictor processes a page source in chunks of 32 pages (`page_chunk_size`) and decodes the next
+chunk in a background thread while the models run on the current one. The pages of the returned
 {class}`~doctr.io.Document` only keep a reference to their image: `result.pages[i].page` renders it again on access,
 so `show()` and the figure exports keep working. Pages transformed by the predictor (with `straighten_pages=True`)
 cannot be rendered again from the source: as for a list of pages, each of them keeps its straightened image in memory.
-Lists of pages already held in memory are processed in a single pass, as before.
+By default, a direct call processes lists of pages in one pass. For large inputs, you can also
+[process page chunks in parallel](ocr_predictor.md#process-page-chunks-in-parallel-experimental).
 
-A page source holds no open file between accesses: iterating over it opens each PDF once for the pass, while a
-single page (`doc[i]`, or `result.pages[i].page`) opens the file for that page only. The results therefore stay tied
+Iterating over a page source opens each PDF once per pass (once per chunk for parallel reads). Accessing a
+single page (`doc[i]` or `result.pages[i].page`) opens the file for that page only. The results therefore stay tied
 to their input files: if one is moved or deleted, accessing the image of its pages raises a `FileNotFoundError`. For
 many random accesses to the same PDF, a `with` block keeps it open until the block ends:
 

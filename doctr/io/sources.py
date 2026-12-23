@@ -490,6 +490,9 @@ class ImageSource(PageSource):
             raise PageDecodeError(f"unable to read the image {name!s}: {e}") from e
 
     def _page_ref(self, idx: int) -> "_SourcePage":
+        if type(self)._load is not ImageSource._load:
+            # A subclass may transform images in _load. Keep its decoder when reading the page again.
+            return _SourcePage(self, idx)
         # A source of this image only: the file was already checked, and the other files are left out
         single = ImageSource.__new__(ImageSource)
         single.files = [self.files[idx]]

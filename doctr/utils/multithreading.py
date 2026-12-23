@@ -120,6 +120,21 @@ def prefetch(seq: Iterable[Any], enabled: bool = True) -> Generator[Any, None, N
             close()
 
 
+def _until_stopped(seq: Iterable[Any], stop: threading.Event) -> Generator[Any, None, None]:
+    """Stop after the page being read and close the input on exhaustion, error or cancellation."""
+    iterator = iter(seq)
+    try:
+        for item in iterator:
+            yield item
+            if stop.is_set():
+                return
+    finally:
+        # Release the resources held by the iteration (e.g. an open PDF) as soon as it is over
+        close = getattr(iterator, "close", None)
+        if callable(close):
+            close()
+
+
 def prefetch_chunks(seq: Iterable[Any], size: int, enabled: bool = True) -> Generator[list[Any], None, None]:
     """Split an iterable into consecutive lists of at most `size` elements, producing the next chunk in a background
     thread while the current one is processed
@@ -148,20 +163,7 @@ def prefetch_chunks(seq: Iterable[Any], size: int, enabled: bool = True) -> Gene
     in_memory = isinstance(seq, (list, tuple, np.ndarray))
     stop = threading.Event()
 
-    def _until_stopped() -> Iterator[Any]:
-        iterator = iter(seq)
-        try:
-            for item in iterator:
-                yield item
-                if stop.is_set():
-                    return
-        finally:
-            # Release the resources held by the iteration (e.g. an open PDF) as soon as it is over
-            close = getattr(iterator, "close", None)
-            if callable(close):
-                close()
-
-    chunks = prefetch(chunked(_until_stopped(), size), enabled=enabled and not in_memory)
+    chunks = prefetch(chunked(_until_stopped(seq, stop), size), enabled=enabled and not in_memory)
     try:
         # Not `yield from`: on early exit, it would close `chunks` (waiting for a whole chunk) before `stop` is set
         for chunk in chunks:

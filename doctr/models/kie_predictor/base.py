@@ -33,9 +33,8 @@ class _KIEPredictor(_OCRPredictor):
             be masked out (filled with black) before passing the pages to the detection/recognition modules.
         preserve_original_coords: if True and straighten_pages is True, bounding boxes are mapped back to the
             original page coordinates. Useful for redaction and annotation.
-        page_chunk_size: the maximum number of pages processed at once for lazy page sources, iterators and
-            `stream`, so that the memory footprint does not grow with the number of pages. Lists and tuples of pages
-            are processed in a single pass.
+        page_chunk_size: maximum pages per chunk for lazy page sources, iterators, `stream` and calls with
+            page workers. By default, a direct call processes lists and tuples in one pass.
         detect_font_style: if True, the font style of each prediction (bold, italic, underline, strikethrough, colors,
             font category, handwriting and closest font family) is classified and added to the predictions.
         kwargs: keyword args of `DocumentBuilder`
