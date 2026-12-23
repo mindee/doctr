@@ -597,18 +597,24 @@
 <span class="n">_MD_ENTITY</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&amp;([A-Za-z][A-Za-z0-9]*;)"</span><span class="p">)</span>
 <span class="c1"># Written as character references: a backslash only escapes some of them in AsciiDoc, and is otherwise kept as is</span>
 <span class="n">_ADOC_SPECIAL_CHARS</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">`*_#^~|+</span><span class="si">{}</span><span class="s2">[]&lt;&gt;$"</span>
-<span class="c1"># Ordered list ("1.", "a.", "iv)") or admonition ("NOTE:") at the start of a line</span>
+<span class="c1"># Ordered list ("1.", "a.", "iv)"), admonition ("NOTE:") or attribute entry (":name:") at the start of a line</span>
 <span class="n">_ADOC_LINE_PREFIX</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
-    <span class="sa">r</span><span class="s2">"^\s*(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"</span>
+    <span class="sa">r</span><span class="s2">"^\s*(?:(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"</span>
+    <span class="sa">r</span><span class="s2">"|:!?\w[^:]*:(?=[ \t]|$))"</span>
 <span class="p">)</span>
 <span class="n">_ADOC_LINE_MARKERS</span> <span class="o">=</span> <span class="s2">"=*.-/+"</span>
-<span class="c1"># Thematic break</span>
-<span class="n">_ADOC_BREAK</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\s*'{3,}\s*$"</span><span class="p">)</span>
+<span class="c1"># Thematic break, or delimiter of a nested table</span>
+<span class="n">_ADOC_BREAK</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\s*(?:'{3,}|!={3,})\s*$"</span><span class="p">)</span>
 <span class="c1"># E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)</span>
 <span class="n">_ADOC_EMAIL</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b"</span><span class="p">)</span>
-<span class="c1"># The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ..., and the</span>
-<span class="c1"># apostrophe between letters (made a curly one: "D'LA" -&gt; "D’LA")</span>
-<span class="n">_ADOC_REPLACEMENT</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)|(?&lt;=\w)'(?=\w)"</span><span class="p">)</span>
+<span class="c1"># One character of the sequences that AsciiDoc does not render as they are: (C), (R), (TM), -- and ... (replaced with a</span>
+<span class="c1"># symbol), the apostrophe between letters (made a curly one: "D'LA" -&gt; "D’LA"), a named character reference ("&amp;copy;"),</span>
+<span class="c1"># an index term ("((a))") and the marker of a description list, "::" or ";;" before a space or the end of the text. A</span>
+<span class="c1"># single ";" after a character reference reads as ";;" too: "a[1];" -&gt; "a&amp;#91;1&amp;#93;;"</span>
+<span class="n">_ADOC_REPLACEMENT</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
+    <span class="sa">r</span><span class="s2">"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)|(?&lt;=\w)'(?=\w)"</span>
+    <span class="sa">r</span><span class="s2">"|&amp;(?=[a-zA-Z]{2,}\d{0,2};)|\((?=\()|:(?=:(?:\s|$))|(?&lt;=;);(?=\s|$)"</span>
+<span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_covering_region_indices</span><span class="p">(</span>
