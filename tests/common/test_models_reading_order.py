@@ -783,6 +783,10 @@ def test_deskew_reading_geometries():
         # without them, the orientation is unknown and nothing is done
         out, _ = deskew_reading_geometries(turned, page_shape=(1000, 800))
         assert all(np.allclose(poly, ref) for poly, ref in zip(out, turned))
+    # nor at 45 degrees, where the corners are ambiguous
+    diamond = [[0.5, 0.4], [0.6, 0.5], [0.5, 0.6], [0.4, 0.5]]
+    out, _ = deskew_reading_geometries([diamond])
+    assert np.allclose(out[0], diamond)
     # a straight region is expanded to its corners and rotated with the elements
     out, regions = deskew_reading_geometries(rotated, [_box(0.0, 0.1, 1.0, 0.2)], page_shape=(1000, 800))
     assert np.asarray(regions[0]).shape == (4, 2)
