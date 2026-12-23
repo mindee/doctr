@@ -323,6 +323,84 @@ def test_documentbuilder_layout_straight_boxes():
     assert len(builder.DocumentBuilder()(*args, regions=[regions]).pages[0].layout[0].geometry) == 4
 
 
+def test_documentbuilder_straight_boxes_lines():
+    # export_as_straight_boxes only changes the exported geometries: the words of a skewed page are grouped and
+    # ordered as without it
+    words = [f"{row}{col}" for row in "abc" for col in range(5)]
+    polys = [
+        _rot_poly(x0, y0, x0 + 0.1, y0 + 0.03, 10) for y0 in (0.4, 0.46, 0.52) for x0 in (0.2, 0.32, 0.44, 0.56, 0.68)
+    ]
+    args = _word_args(words, polys)
+    page = builder.DocumentBuilder(export_as_straight_boxes=True)(*args).pages[0]
+    lines = [line for block in page.blocks for line in block.lines]
+    assert [line.render() for line in lines] == ["a0 a1 a2 a3 a4", "b0 b1 b2 b3 b4", "c0 c1 c2 c3 c4"]
+    np.testing.assert_allclose(lines[0].words[0].geometry, (np.min(polys[0], axis=0), np.max(polys[0], axis=0)), 1e-5)
+    # Same for the KIE predictions
+    pages, boxes, scores, preds, shapes, orientations = args
+    page = builder.KIEDocumentBuilder(export_as_straight_boxes=True)(
+        pages,
+        [{CLASS_NAME: boxes[0]}],
+        [{CLASS_NAME: scores[0]}],
+        [{CLASS_NAME: preds[0]}],
+        shapes,
+        [{CLASS_NAME: orientations[0]}],
+    ).pages[0]
+    assert [prediction.value for prediction in page.predictions[CLASS_NAME]] == words
+    assert all(len(prediction.geometry) == 2 for prediction in page.predictions[CLASS_NAME])
+
+
+def test_documentbuilder_straight_boxes_layout_columns():
+    # Two columns of a skewed page, a narrow gutter apart, are told apart by the layout regions
+    height, width = 1400, 1000
+    angle = np.deg2rad(10)
+    rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    center = np.array([width / 2, height / 2])
+
+    def _quad(x0, y0, x1, y1):
+        points = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dtype=np.float64)
+        return ((points - center) @ rotation.T + center) / [width, height]
+
+    lefts = [80, 80 + 3 * 100 + 2 * 12 + 20]
+    polys = [
+        _quad(x + col * 112, 300 + row * 50, x + col * 112 + 100, 328 + row * 50)
+        for x in lefts
+        for row in range(4)
+        for col in range(3)
+    ]
+    regions = {
+        "boxes": np.array([_quad(x - 5, 295, x + 3 * 100 + 2 * 12 + 5, 500) for x in lefts], dtype=np.float32),
+        "class_names": ["Text", "Text"],
+    }
+    args = _word_args([f"word{idx}" for idx in range(24)], polys, shape=(height, width))
+    page = builder.DocumentBuilder(export_as_straight_boxes=True)(*args, regions=[regions]).pages[0]
+    assert sorted(len(line.words) for block in page.blocks for line in block.lines) == [3] * 8
+
+
+@pytest.mark.parametrize("kwargs", [{"resolve_blocks": True}, {"keep_reading_order": True}])
+def test_documentbuilder_straight_boxes_options(kwargs):
+    # A skewed column of text above a table: the builder makes the same lines and cells with and without the flag
+    words = [f"{row}{col}" for row in "abc" for col in range(5)] + ["t0", "t1"]
+    polys = [
+        _rot_poly(x0, y0, x0 + 0.1, y0 + 0.03, 10) for y0 in (0.4, 0.46, 0.52) for x0 in (0.2, 0.32, 0.44, 0.56, 0.68)
+    ] + [_rot_poly(x0, 0.7, x0 + 0.1, 0.73, 10) for x0 in (0.22, 0.42)]
+    cells = [
+        {"geometry": _rot_poly(x0, 0.68, x0 + 0.2, 0.75, 10), "score": 0.9, "row_start": 0, "row_end": 0}
+        | {"col_start": col, "col_end": col}
+        for col, x0 in enumerate((0.2, 0.4))
+    ]
+    tables = [{"cells": cells, "num_rows": 1, "num_cols": 2}]
+    args = _word_args(words, polys)
+    off, on = (
+        builder.DocumentBuilder(export_as_straight_boxes=flag, **kwargs)(*args, tables=tables).pages[0]
+        for flag in (False, True)
+    )
+    lines = [[line.render() for block in page.blocks for line in block.lines] for page in (off, on)]
+    assert lines[1] == lines[0] and len(lines[1]) == 3
+    assert [cell.value for cell in on.tables[0].cells] == ["t0", "t1"]
+    if "resolve_blocks" in kwargs:
+        assert [len(block.lines) for block in on.blocks] == [len(block.lines) for block in off.blocks]
+
+
 @pytest.mark.parametrize(
     "input_boxes, sorted_idxs",
     [
