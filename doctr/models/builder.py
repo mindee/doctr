@@ -610,10 +610,12 @@ class DocumentBuilder(NestedObject):
             else [lines]
         )
 
+        straight = self.export_as_straight_boxes or boxes.ndim != 3
+
         def _word(idx: int) -> Word:
             return Word(
                 *word_preds[idx],
-                self._export_geometry(straight_or_rotated[idx], boxes.ndim != 3),
+                self._export_geometry(straight_or_rotated[idx], straight),
                 float(objectness_scores[idx]),
                 crop_orientations[idx],
                 font_styles[idx] if font_styles is not None else None,
@@ -732,12 +734,6 @@ class DocumentBuilder(NestedObject):
         _tables = tables if isinstance(tables, list) else [None] * len(boxes)
         _formulas = formulas if isinstance(formulas, list) else [None] * len(boxes)
         _font_styles = font_styles if isinstance(font_styles, list) else [None] * len(boxes)
-        if self.export_as_straight_boxes and len(boxes) > 0:
-            # If boxes are already straight OK, else fit a bounding rect
-            if boxes[0].ndim == 3:
-                # Iterate over pages and boxes
-                boxes = [np.concatenate((p_boxes.min(1), p_boxes.max(1)), 1) for p_boxes in boxes]
-
         _pages = []
         for (
             page,
@@ -769,8 +765,9 @@ class DocumentBuilder(NestedObject):
             _font_styles,
         ):
             # One decision for every geometry of the page: 2-point boxes if the words are straight boxes (straight
-            # pages, or `export_as_straight_boxes`), else 4-point polygons
-            straight = page_boxes.ndim != 3
+            # pages) or with `export_as_straight_boxes`, else 4-point polygons. The words keep their polygons until
+            # they are exported, so that the lines of a rotated page are resolved in the same way in both cases
+            straight = self.export_as_straight_boxes or page_boxes.ndim != 3
             # Build the page tables and flag the words that belong to a table
             page_tables, consumed = self._build_tables(page_boxes, word_preds, page_table, shape, straight)
             if consumed.any():
@@ -783,14 +780,14 @@ class DocumentBuilder(NestedObject):
                 if word_font_styles is not None:
                     word_font_styles = [fs for fs, k in zip(word_font_styles, keep) if k]
 
-            page_layout = self._build_layout_elements(page_regions, straight)
             page_blocks = self._build_blocks(
                 page_boxes,
                 loc_scores,
                 word_preds,
                 word_crop_orientations,
                 shape,
-                page_layout,
+                # In the format of the words, to assign them to the regions
+                self._build_layout_elements(page_regions, page_boxes.ndim != 3),
                 word_font_styles,
             )
             _page = Page(
@@ -800,7 +797,7 @@ class DocumentBuilder(NestedObject):
                 shape,
                 orientation,
                 language,
-                page_layout,
+                self._build_layout_elements(page_regions, straight),
                 page_tables,
                 self._build_formulas(page_formulas, straight),
             )
@@ -880,19 +877,6 @@ class KIEDocumentBuilder(DocumentBuilder):
         _languages = languages if isinstance(languages, list) else [None] * len(boxes)
         _regions = regions if isinstance(regions, list) else [None] * len(boxes)
         _font_styles = font_styles if isinstance(font_styles, list) else [None] * len(boxes)
-        if self.export_as_straight_boxes and len(boxes) > 0:
-            # If boxes are already straight OK, else fit a bounding rect
-            if next(iter(boxes[0].values())).ndim == 3:
-                straight_boxes: list[dict[str, np.ndarray]] = []
-                # Iterate over pages
-                for p_boxes in boxes:
-                    # Iterate over boxes of the pages
-                    straight_boxes_dict = {}
-                    for k, box in p_boxes.items():
-                        straight_boxes_dict[k] = np.concatenate((box.min(1), box.max(1)), 1)
-                    straight_boxes.append(straight_boxes_dict)
-                boxes = straight_boxes
-
         _pages = [
             KIEPage(
                 page,
@@ -911,7 +895,9 @@ class KIEDocumentBuilder(DocumentBuilder):
                 shape,
                 orientation,
                 language,
-                self._build_layout_elements(page_regions, all(b.ndim != 3 for b in page_boxes.values())),
+                self._build_layout_elements(
+                    page_regions, self.export_as_straight_boxes or all(b.ndim != 3 for b in page_boxes.values())
+                ),
             )
             for page, _idx, shape, page_boxes, loc_scores, word_preds, word_crop_orientations, orientation, language, page_regions, page_font_styles in zip(  # noqa: E501
                 pages,
@@ -958,6 +944,7 @@ class KIEDocumentBuilder(DocumentBuilder):
         if boxes.shape[0] == 0:
             return []
 
+        straight = self.export_as_straight_boxes or boxes.ndim != 3
         # Decide whether we try to form lines
         _boxes = boxes
         idxs, _ = self._sort_boxes(_boxes if _boxes.ndim == 3 else _boxes[:, :4], shape)
@@ -965,7 +952,7 @@ class KIEDocumentBuilder(DocumentBuilder):
             Prediction(
                 value=word_preds[idx][0],
                 confidence=word_preds[idx][1],
-                geometry=self._export_geometry(boxes[idx] if boxes.ndim == 3 else boxes[idx, :4], boxes.ndim != 3),
+                geometry=self._export_geometry(boxes[idx] if boxes.ndim == 3 else boxes[idx, :4], straight),
                 objectness_score=float(objectness_scores[idx]),
                 crop_orientation=crop_orientations[idx],
                 font_style=font_styles[idx] if font_styles is not None else None,
