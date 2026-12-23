@@ -76,18 +76,24 @@ _MD_ORDERED_MARKER = re.compile(r"^(\s*\d{1,9})([.)])(?=\s|$)")
 _MD_ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*;)")
 # Written as character references: a backslash only escapes some of them in AsciiDoc, and is otherwise kept as is
 _ADOC_SPECIAL_CHARS = "\\`*_#^~|+{}[]<>$"
-# Ordered list ("1.", "a.", "iv)") or admonition ("NOTE:") at the start of a line
+# Ordered list ("1.", "a.", "iv)"), admonition ("NOTE:") or attribute entry (":name:") at the start of a line
 _ADOC_LINE_PREFIX = re.compile(
-    r"^\s*(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"
+    r"^\s*(?:(?:(?:\d+|[a-zA-Z]|[ivxIVX]+)[.)]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):)(?=[ \t])"
+    r"|:!?\w[^:]*:(?=[ \t]|$))"
 )
 _ADOC_LINE_MARKERS = "=*.-/+"
-# Thematic break
-_ADOC_BREAK = re.compile(r"^\s*'{3,}\s*$")
+# Thematic break, or delimiter of a nested table
+_ADOC_BREAK = re.compile(r"^\s*(?:'{3,}|!={3,})\s*$")
 # E-mail address, left unescaped so Asciidoctor links the whole address (a character reference would split it)
 _ADOC_EMAIL = re.compile(r"\w[\w.%+-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,4}\b")
-# The first character of the sequences that AsciiDoc replaces with a symbol: (C), (R), (TM), -- and ..., and the
-# apostrophe between letters (made a curly one: "D'LA" -> "D’LA")
-_ADOC_REPLACEMENT = re.compile(r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)|(?<=\w)'(?=\w)")
+# One character of the sequences that AsciiDoc does not render as they are: (C), (R), (TM), -- and ... (replaced with a
+# symbol), the apostrophe between letters (made a curly one: "D'LA" -> "D’LA"), a named character reference ("&copy;"),
+# an index term ("((a))") and the marker of a description list, "::" or ";;" before a space or the end of the text. A
+# single ";" after a character reference reads as ";;" too: "a[1];" -> "a&#91;1&#93;;"
+_ADOC_REPLACEMENT = re.compile(
+    r"\((?=(?:C|R|TM)\))|-(?=-)|\.(?=\.\.)|(?<=\w)'(?=\w)"
+    r"|&(?=[a-zA-Z]{2,}\d{0,2};)|\((?=\()|:(?=:(?:\s|$))|(?<=;);(?=\s|$)"
+)
 
 
 def _covering_region_indices(
