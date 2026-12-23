@@ -361,10 +361,19 @@ class PDFSource(PageSource):
         if self._pdf is None:
             file = str(self.file) if isinstance(self.file, Path) else self.file
             try:
-                self._pdf = pdfium.PdfDocument(file, password=self.password)
+                pdf = pdfium.PdfDocument(file, password=self.password)
+                # Form fields (e.g. the values typed in a fillable form) are only rendered with a form environment, set
+                # up before the pages are loaded. This does nothing for a document without a form
+                try:
+                    pdf.init_forms()
+                except BaseException:
+                    # release the document here, under the lock, rather than once it is garbage collected
+                    pdf.close()
+                    raise
             except pdfium.PdfiumError as e:
                 # e.g. a truncated, empty or password-protected file: point to it among possibly thousands of PDFs
                 raise _PDFError(f"unable to open the PDF {_file_name(self.file)}: {e}", _err_code(e)) from e
+            self._pdf = pdf
             _OPEN_PDF_SOURCES.add(self)
         return self._pdf
 

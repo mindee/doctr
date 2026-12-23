@@ -70,6 +70,52 @@ def test_pdf_source_bytes_like(mock_pdf, buffer_type):
         assert all(np.array_equal(page, other) for page, other in zip(pages, expected))
 
 
+def _form_pdf(value: str) -> bytes:
+    """A one-page PDF holding nothing but a text field, filled with a value"""
+    return f"""%PDF-1.7
+1 0 obj <</Type /Catalog /Pages 2 0 R /AcroForm <</Fields [4 0 R] /DR <</Font <</Helv 5 0 R>>>>>>>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Annots [4 0 R]>> endobj
+4 0 obj <</Type /Annot /Subtype /Widget /FT /Tx /T (name) /V ({value}) /DA (/Helv 18 Tf 0 g) /F 4
+/Rect [20 40 280 70] /P 3 0 R>> endobj
+5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj
+trailer <</Size 6 /Root 1 0 R>>
+%%EOF""".encode()
+
+
+def test_pdf_source_form_fields(tmp_path):
+    path = tmp_path / "form.pdf"
+    path.write_bytes(_form_pdf("Jane Doe"))
+    source = io.PDFSource(path)
+
+    # the value typed in the field is part of the page, for every way to read it
+    page = source[0]
+    assert page.min() < 100
+    for pages in (list(source), io.read_pdf(path), io.DocumentFile.from_files([path])):
+        assert len(pages) == 1 and np.array_equal(pages[0], page)
+    # the document is released, as one without a form
+    assert source._pdf is None
+    assert not sources._OPEN_PDF_SOURCES
+    # an empty field leaves the page blank, and the fields can be left out
+    assert io.PDFSource(_form_pdf(""))[0].min() == 255
+    assert io.PDFSource(path, may_draw_forms=False)[0].min() == 255
+
+
+def test_pdf_source_form_init_failure(monkeypatch):
+    opened = []
+
+    def failing_init_forms(pdf):
+        opened.append(pdf)
+        raise pdfium.PdfiumError("no form environment")
+
+    monkeypatch.setattr(pdfium.PdfDocument, "init_forms", failing_init_forms)
+    with pytest.raises(pdfium.PdfiumError, match="no form environment"):
+        io.PDFSource(_form_pdf("Jane Doe"))
+    # the document is not left open
+    assert len(opened) == 1 and opened[0].raw is None
+    assert not sources._OPEN_PDF_SOURCES
+
+
 def test_pdf_source_fails_eagerly(tmp_path):
     with pytest.raises(FileNotFoundError):
         io.PDFSource("my_imaginary_file.pdf")
