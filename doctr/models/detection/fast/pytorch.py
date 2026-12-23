@@ -17,6 +17,7 @@ from doctr.file_utils import CLASS_NAME
 from ...classification import textnet_base, textnet_small, textnet_tiny
 from ...modules.layers import FASTConvLayer
 from ...utils import _bf16_to_float32, load_pretrained_params
+from .._utils.pytorch import _postprocess_maps
 from .base import _FAST, FASTPostProcessor
 
 __all__ = ["FAST", "fast_tiny", "fast_small", "fast_base", "reparameterize"]
@@ -183,6 +184,10 @@ class FAST(_FAST, nn.Module):
         """
         load_pretrained_params(self, path_or_url, **kwargs)
 
+    def _compute_probability_map(self, logits: torch.Tensor) -> torch.Tensor:
+        """Convert the detector's raw logits to per-pixel probabilities."""
+        return _bf16_to_float32(torch.sigmoid(self.pooling(logits)))
+
     def forward(
         self,
         x: torch.Tensor,
@@ -203,22 +208,13 @@ class FAST(_FAST, nn.Module):
             return out
 
         if return_model_output or target is None or return_preds:
-            prob_map = _bf16_to_float32(torch.sigmoid(self.pooling(logits)))
+            prob_map = self._compute_probability_map(logits)
 
         if return_model_output:
             out["out_map"] = prob_map
 
         if target is None or return_preds:
-            # Disable for torch.compile compatibility
-            @torch.compiler.disable
-            def _postprocess(prob_map: torch.Tensor) -> list[dict[str, Any]]:
-                return [
-                    dict(zip(self.class_names, preds))
-                    for preds in self.postprocessor(prob_map.detach().cpu().permute((0, 2, 3, 1)).numpy())
-                ]
-
-            # Post-process boxes (keep only text predictions)
-            out["preds"] = _postprocess(prob_map)
+            out["preds"] = _postprocess_maps(prob_map, self.postprocessor, self.class_names)
 
         if target is not None:
             loss = self.compute_loss(logits, target)

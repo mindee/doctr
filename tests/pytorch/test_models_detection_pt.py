@@ -121,6 +121,19 @@ def test_detection_zoo(arch_name, input_shape, mock_payslip, resized_batch):
         np.testing.assert_allclose(seg_map, list_seg_map, atol=1e-5)
 
 
+@pytest.mark.parametrize("arch", ["fast_tiny", "db_resnet34", "linknet_resnet18"])
+@torch.inference_mode()
+def test_detector_probability_map(arch):
+    model = detection.__dict__[arch](pretrained=False, pretrained_backbone=False).eval()
+    batch = torch.rand(2, 3, 64, 96)
+    expected = model(batch, return_model_output=True)["out_map"]
+    model.exportable = True
+    logits = model(batch)["logits"]
+    reference = torch.sigmoid(model.pooling(logits) if arch == "fast_tiny" else logits)
+    torch.testing.assert_close(expected, reference, rtol=0, atol=0)
+    torch.testing.assert_close(model._compute_probability_map(logits), reference, rtol=0, atol=0)
+
+
 def test_fast_reparameterization():
     dummy_input = torch.rand((1, 3, 1024, 1024), dtype=torch.float32)
     base_model = detection.fast_tiny(pretrained=True, exportable=True).eval()

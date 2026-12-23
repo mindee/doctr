@@ -3,10 +3,23 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
+import numpy as np
+import torch
 from torch import Tensor
 from torch.nn.functional import max_pool2d
 
+from ..core import DetectionPostProcessor
+
 __all__ = ["erode", "dilate"]
+
+
+@torch.compiler.disable
+def _postprocess_maps(
+    prob_map: Tensor, postprocessor: DetectionPostProcessor, class_names: list[str]
+) -> list[dict[str, np.ndarray]]:
+    """Extract boxes per class outside the compiled model, in the caller or a CPU worker."""
+    maps = prob_map.detach().cpu().permute(0, 2, 3, 1).numpy()
+    return [dict(zip(class_names, preds)) for preds in postprocessor(maps)]
 
 
 def erode(x: Tensor, kernel_size: int) -> Tensor:

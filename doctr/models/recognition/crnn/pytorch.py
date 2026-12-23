@@ -80,9 +80,25 @@ class CTCPostProcessor(RecognitionPostProcessor):
         Returns:
             A list of tuples: (word, confidence)
         """
-        best_paths = logits.argmax(dim=-1).detach().cpu().numpy()
-        probs = F.softmax(logits.float(), dim=-1).max(dim=-1).values.detach().cpu().numpy()
+        paths, probs = CTCPostProcessor._best_paths(logits)
+        return CTCPostProcessor._decode(paths.numpy(), probs.numpy(), vocab, blank, confidence_aggregation)
 
+    @staticmethod
+    def _best_paths(logits: torch.Tensor, non_blocking: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the winning labels and their probabilities for each time step."""
+        best_paths = logits.argmax(dim=-1).detach().to("cpu", non_blocking=non_blocking)
+        probs = F.softmax(logits.float(), dim=-1).max(dim=-1).values.detach().to("cpu", non_blocking=non_blocking)
+        return best_paths, probs
+
+    @staticmethod
+    def _decode(
+        best_paths: np.ndarray,
+        probs: np.ndarray,
+        vocab: str,
+        blank: int,
+        confidence_aggregation: ConfidenceAggregation,
+    ) -> list[tuple[str, float]]:
+        """Collapse repeated labels and remove blanks from a batch of CTC paths."""
         results = []
         for path, path_probs in zip(best_paths, probs):
             # Collapse the repeated labels: the probability of a character is the highest one within its run
@@ -97,24 +113,16 @@ class CTCPostProcessor(RecognitionPostProcessor):
 
         return results
 
+    def _decoding_options(self) -> dict[str, Any]:
+        return {
+            "vocab": self.vocab,
+            "blank": len(self.vocab),
+            "confidence_aggregation": self.confidence_aggregation,
+        }
+
     def __call__(self, logits: torch.Tensor) -> list[tuple[str, float]]:
-        """Performs decoding of raw output with CTC and decoding of CTC predictions
-        with label_to_idx mapping dictionary
-
-        Args:
-            logits: raw output of the model, shape (N, C + 1, seq_len)
-
-        Returns:
-            A tuple of 2 lists: a list of str (words) and a list of float (probs)
-
-        """
-        # Decode CTC
-        return self.ctc_best_path(
-            logits=logits,
-            vocab=self.vocab,
-            blank=len(self.vocab),
-            confidence_aggregation=self.confidence_aggregation,
-        )
+        """Decode raw logits into one (word, confidence) pair per crop."""
+        return self.ctc_best_path(logits=logits, **self._decoding_options())
 
 
 class CRNN(RecognitionModel, nn.Module):
