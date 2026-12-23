@@ -773,6 +773,16 @@ def test_deskew_reading_geometries():
         out, _ = deskew_reading_geometries(rotated, page_shape=(1000, 800), angle_geoms=angle_geoms)
         y_centers = [np.asarray(poly)[:, 1].mean() for poly in out]
         assert abs(y_centers[0] - y_centers[1]) < 0.005
+    # oriented `angle_geoms` tell a page on its side or upside down from an upright one
+    for deg in (90, 180, -90):
+        turned = np.stack([_rotated_box(box, deg) for box in geoms])
+        out, _ = deskew_reading_geometries(turned, page_shape=(1000, 800), angle_geoms=turned)
+        first, second = (np.asarray(poly) for poly in out)
+        assert np.allclose(second[0] - first[0], [0.43, 0], atol=1e-6)  # the second box is on the right of the first
+        assert np.allclose(first[2] - first[0], [0.37, 0.03], atol=1e-6)
+        # without them, the orientation is unknown and nothing is done
+        out, _ = deskew_reading_geometries(turned, page_shape=(1000, 800))
+        assert all(np.allclose(poly, ref) for poly, ref in zip(out, turned))
     # a straight region is expanded to its corners and rotated with the elements
     out, regions = deskew_reading_geometries(rotated, [_box(0.0, 0.1, 1.0, 0.2)], page_shape=(1000, 800))
     assert np.asarray(regions[0]).shape == (4, 2)

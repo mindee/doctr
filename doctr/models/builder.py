@@ -101,11 +101,14 @@ class DocumentBuilder(NestedObject):
             if abs(angle) >= 1.0:
                 edges = (boxes[:, 1] - boxes[:, 0]) * scale
                 own_angle = np.rad2deg(np.arctan2(-edges[:, 1], edges[:, 0]))
-                keep = np.abs(own_angle) < abs(angle) / 2
+                # besides the quarter turns of a page on its side or upside down
+                quarters = 90 * round(angle / 90)
+                keep = np.abs(own_angle) < abs(angle - quarters) / 2
                 if keep.any():
-                    centers = boxes.mean(axis=1, keepdims=True)
+                    turned = rotate_boxes(boxes, angle=-quarters, orig_shape=(height, width))
+                    centers = turned.mean(axis=1, keepdims=True)
                     new_centers = rotated.mean(axis=1, keepdims=True)
-                    rotated[keep] = boxes[keep] - centers[keep] + new_centers[keep]
+                    rotated[keep] = turned[keep] - centers[keep] + new_centers[keep]
             boxes = np.concatenate((rotated.min(1), rotated.max(1)), -1)
         med_height = float(np.median(boxes[:, 3] - boxes[:, 1]))
         if not np.isfinite(med_height) or med_height <= 0:
