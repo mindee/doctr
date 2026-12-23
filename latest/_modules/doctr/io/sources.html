@@ -896,10 +896,19 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pdf</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">file</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">file</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">file</span><span class="p">,</span> <span class="n">Path</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">file</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_pdf</span> <span class="o">=</span> <span class="n">pdfium</span><span class="o">.</span><span class="n">PdfDocument</span><span class="p">(</span><span class="n">file</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">password</span><span class="p">)</span>
+                <span class="n">pdf</span> <span class="o">=</span> <span class="n">pdfium</span><span class="o">.</span><span class="n">PdfDocument</span><span class="p">(</span><span class="n">file</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">password</span><span class="p">)</span>
+                <span class="c1"># Form fields (e.g. the values typed in a fillable form) are only rendered with a form environment, set</span>
+                <span class="c1"># up before the pages are loaded. This does nothing for a document without a form</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">pdf</span><span class="o">.</span><span class="n">init_forms</span><span class="p">()</span>
+                <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                    <span class="c1"># release the document here, under the lock, rather than once it is garbage collected</span>
+                    <span class="n">pdf</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+                    <span class="k">raise</span>
             <span class="k">except</span> <span class="n">pdfium</span><span class="o">.</span><span class="n">PdfiumError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="c1"># e.g. a truncated, empty or password-protected file: point to it among possibly thousands of PDFs</span>
                 <span class="k">raise</span> <span class="n">_PDFError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unable to open the PDF </span><span class="si">{</span><span class="n">_file_name</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">file</span><span class="p">)</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">_err_code</span><span class="p">(</span><span class="n">e</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_pdf</span> <span class="o">=</span> <span class="n">pdf</span>
             <span class="n">_OPEN_PDF_SOURCES</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pdf</span>
 
