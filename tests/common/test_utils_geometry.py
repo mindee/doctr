@@ -184,6 +184,10 @@ def test_rotate_boxes():
     rotated = geometry.rotate_boxes(boxes, angle=+90, orig_shape=(1, 1), min_angle=0)
     assert np.allclose(rotated, np.array([[[0, 1.0], [0, 0.4], [0.2, 0.4], [0.2, 1.0]]]))
 
+    # A quarter turn is not a small angle
+    rotated = geometry.rotate_boxes(boxes, angle=+90, orig_shape=(1, 1))
+    assert np.allclose(rotated, np.array([[[0, 1.0], [0, 0.4], [0.2, 0.4], [0.2, 1.0]]]))
+
     # Integer boxes are rotated like float ones
     boxes = np.array([[0, 0, 1, 1]])
     rotated = geometry.rotate_boxes(boxes, angle=30, orig_shape=(1, 1))
@@ -311,6 +315,58 @@ def test_estimate_page_angle():
     expected = geometry.estimate_page_angle(abs_poly.astype(np.float64))
     assert np.isclose(geometry.estimate_page_angle(abs_poly.astype(np.uint16)), expected)
     assert np.isclose(expected, -np.degrees(np.arctan(0.1)))
+
+
+@pytest.mark.parametrize("angle", [0, 45, 89.5, 90, 91, 135, 180, -179, -135, -90, -45])
+def test_estimate_page_angle_all_orientations(angle):
+    # The words are oriented, so a page on its side or upside down has an angle of its own. The words are tilted by up
+    # to 0.4 degrees around it, and some are read upside down
+    straight = np.array([[[0, 0], [60, 0], [60, 20], [0, 20]]], dtype=np.float32)
+    polys = np.concatenate([
+        geometry.rotate_boxes(straight, angle=angle + delta, orig_shape=(1, 1), min_angle=0)
+        for delta in (-0.4, -0.2, 0, 0.2, 0.4)
+    ])
+    polys = np.concatenate([polys, np.roll(polys[:2], 2, axis=1)])
+    difference = (geometry.estimate_page_angle(polys) - angle + 180) % 360 - 180
+    assert abs(difference) <= 0.4
+
+
+@pytest.mark.parametrize(
+    "orientations",
+    [
+        [0, 180],  # half of the words read upside down
+        [0] * 6 + [180] * 6,
+        [0] * 9 + [90] * 6 + [180] * 5,
+        [0] * 4 + [90] * 5,  # an upright page with more vertical words than horizontal ones
+        [0] * 5 + [-90] * 7,
+        [0] * 4 + [90] * 8,
+    ],
+)
+@pytest.mark.parametrize("tilt", [0, 1.5, -20])
+def test_estimate_page_angle_mixed_orientations(orientations, tilt):
+    straight = np.array([[[0, 0], [60, 0], [60, 20], [0, 20]]], dtype=np.float32)
+    polys = np.concatenate([
+        geometry.rotate_boxes(straight, angle=orientation + tilt, orig_shape=(1, 1), min_angle=0)
+        for orientation in orientations
+    ])
+    assert np.isclose(geometry.estimate_page_angle(polys), tilt, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "angles, expected",
+    [
+        ([90] * 6 + [-90] * 3 + [0], 90),  # a single upright word doesn't make the page upright
+        ([60] * 6 + [150, 240, -30, -30], 60),
+        ([41, 43, 44, 46, 47, 49], 45),  # on both sides of 45 degrees
+        ([131, 133, 134, 136, 137, 139], 135),
+    ],
+)
+def test_estimate_page_angle_words(angles, expected):
+    straight = np.array([[[0, 0], [60, 0], [60, 20], [0, 20]]], dtype=np.float32)
+    polys = np.concatenate([
+        geometry.rotate_boxes(straight, angle=angle, orig_shape=(1, 1), min_angle=0) for angle in angles
+    ])
+    assert np.isclose(geometry.estimate_page_angle(polys), expected, atol=1e-3)
 
 
 def test_extract_crops(mock_pdf):

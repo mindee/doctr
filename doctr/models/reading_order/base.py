@@ -222,8 +222,8 @@ def deskew_reading_geometries(
         min_angle: minimum estimated angle (in degrees) to trigger the de-skew. Ordering is affected as soon
             as the drift along a line approaches the line height (about 1 degree for a page-wide line), and a
             small rigid rotation cannot change the order of an upright page, hence the low default. Beyond 45
-            degrees the corner identification is ambiguous (an upstream orientation correction is needed) and
-            nothing is done.
+            degrees the corner identification is ambiguous without `angle_geoms` (an upstream orientation
+            correction is needed) and nothing is done.
 
     Returns:
         the (possibly de-skewed) element and region geometries
@@ -243,7 +243,9 @@ def deskew_reading_geometries(
     else:
         # Normalize the vertex order (TL, TR, BR, BL) so the estimation does not depend on the vertex
         angle = estimate_page_angle(np.stack([order_points(p * scale) for p in pts]))
-    if not np.isfinite(angle) or abs(angle) < min_angle or abs(angle) >= 45:
+        if abs(angle) >= 45:
+            return list(geoms), region_geoms
+    if not np.isfinite(angle) or abs(angle) < min_angle:
         return list(geoms), region_geoms
     # Rigid rotation zeroing the estimated angle, in pixels; the center is irrelevant for ordering purposes
     theta = np.deg2rad(angle)

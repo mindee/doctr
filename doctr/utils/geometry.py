@@ -311,7 +311,7 @@ def rotate_boxes(
 
     Args:
         loc_preds: (N, 4) or (N, 4, 2) array of RELATIVE boxes
-        angle: angle between -90 and +90 degrees
+        angle: angle in degrees
         orig_shape: shape of the origin image
         min_angle: minimum angle to rotate boxes
         target_shape: shape of the destination image
@@ -332,7 +332,7 @@ def rotate_boxes(
             axis=1,
         )
     # If small angle, return boxes (no rotation)
-    if abs(angle) < min_angle or abs(angle) > 90 - min_angle:
+    if abs(angle) < min_angle:
         return _boxes
     # Compute rotation matrix
     angle_rad = angle * np.pi / 180.0  # compute radian angle for np functions
@@ -498,21 +498,29 @@ def straighten_page(
 
 def estimate_page_angle(polys: np.ndarray) -> float:
     """Takes a batch of rotated previously ORIENTED polys (N, 4, 2) (rectified by the classifier) and return the
-    estimated angle ccw in degrees
+    estimated angle ccw in degrees, between -180 and 180: a page on its side or upside down is recognized as such,
+    if one of these orientations has more than twice as many words as the upright one
     """
     # Differences of unsigned integer coordinates would wrap around
     polys = polys.astype(np.result_type(polys.dtype, np.float32))
-    # Compute mean left points and mean right point with respect to the reading direction (oriented polygon)
-    xleft = polys[:, 0, 0] + polys[:, 3, 0]
-    yleft = polys[:, 0, 1] + polys[:, 3, 1]
-    xright = polys[:, 1, 0] + polys[:, 2, 0]
-    yright = polys[:, 1, 1] + polys[:, 2, 1]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        angles = np.arctan((yleft - yright) / (xright - xleft)) * 180 / np.pi  # Y axis from top to bottom!
-    # Degenerate polygons (0/0) yield NaN: ignore them instead of discarding the whole page estimate,
-    # while vertical polygons (x/0 -> +/-inf) legitimately contribute +/-90 degrees through arctan
-    angles = angles[np.isfinite(angles)]
-    return float(np.median(angles)) if angles.size > 0 else 0.0
+    # Vector from the left side to the right one with respect to the reading direction (oriented polygon)
+    vectors = polys[:, 1] + polys[:, 2] - polys[:, 0] - polys[:, 3]
+    # Degenerate polygons have no direction: ignore them instead of discarding the whole page estimate
+    vectors = vectors[np.isfinite(vectors).all(axis=1) & vectors.any(axis=1)]
+    if vectors.shape[0] == 0:
+        return 0.0
+    angles = np.rad2deg(np.arctan2(-vectors[:, 1], vectors[:, 0]))  # Y axis from top to bottom!
+    # Differences with each orientation of a page (upright, on a side, upside down), and the words close to it: up to
+    # 60 degrees, so that the words of a page tilted by about 45 degrees stay together
+    differences = (angles - 90 * np.arange(4)[:, None] + 180) % 360 - 180
+    close = np.abs(differences) < 60
+    # An upright page can have many vertical words (e.g. a chart): it is only considered as turned if another
+    # orientation has more than twice as many words
+    counts = close.sum(axis=1)
+    main = 0 if 2 * counts[0] >= counts.max() else int(counts.argmax())
+    # Words read in another direction, or misread as such, have no say in the angle
+    angle = np.median(differences[main, close[main]]) + 90 * main
+    return float((angle + 180) % 360 - 180)
 
 
 def convert_to_relative_coords(geoms: np.ndarray, img_shape: tuple[int, int]) -> np.ndarray:

@@ -944,6 +944,38 @@ def test_documentbuilder_keep_reading_order_flags(resolve_lines, resolve_blocks)
     assert page.pages[0].render(block_break=" ").split() == ["head", "first", "second", "foot"]
 
 
+@pytest.mark.parametrize("angle", [80, 90, 91, 135, 180, -179, -135, -90, -80])
+def test_documentbuilder_page_orientations(angle):
+    # Two columns of two words per line, on a page on its side or upside down: same lines and order as on an upright one
+    words = [f"{col}{row}{idx}" for col in "LR" for row in range(4) for idx in "ab"]
+    polys = [
+        _rot_poly(x0, y0, x0 + 0.12, y0 + 0.03, angle)
+        for left in (0.15, 0.55)
+        for y0 in (0.3, 0.36, 0.42, 0.48)
+        for x0 in (left, left + 0.14)
+    ]
+    order = np.random.default_rng(0).permutation(len(words))
+    args = _word_args([words[idx] for idx in order], [polys[idx] for idx in order], shape=(1000, 1000))
+    page = builder.DocumentBuilder()(*args).pages[0]
+    lines = [line.render() for block in page.blocks for line in block.lines]
+    assert sorted(lines) == [" ".join(words[idx : idx + 2]) for idx in range(0, len(words), 2)]
+    assert page.render(block_break=" ").split() == words
+
+
+@pytest.mark.parametrize("angle", [80, 90, 100, 180, -90, -80])
+def test_documentbuilder_page_orientations_enclosing_box(angle):
+    # The axis-aligned enclosing box of a word, among the oriented polygons of a page on its side, doesn't cut its line
+    words = [f"{row}{idx}" for row in "abc" for idx in range(4)]
+    polys = [
+        _rot_poly(x0, y0, x0 + 0.12, y0 + 0.03, angle) for y0 in (0.4, 0.46, 0.52) for x0 in (0.2, 0.34, 0.48, 0.62)
+    ]
+    (x0, y0), (x1, y1) = np.min(polys[5], axis=0), np.max(polys[5], axis=0)
+    polys[5] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    page = builder.DocumentBuilder(resolve_blocks=False)(*_word_args(words, polys, shape=(1000, 1000))).pages[0]
+    lines = [line.render() for block in page.blocks for line in block.lines]
+    assert lines == [" ".join(words[idx : idx + 4]) for idx in range(0, len(words), 4)]
+
+
 def test_documentbuilder_rotated_pages():
     # Two columns of words rotated by 25 degrees around the center of a non-square page are read column by column
     height, width = 1000, 800
