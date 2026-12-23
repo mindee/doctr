@@ -1471,10 +1471,10 @@ def test_standalone_predictors_lazy_inputs(tmp_path, name):
         _standalone_predictor(name, chunk_size=0)
 
 
-_parallel_devices = pytest.mark.parametrize(
-    "device",
-    ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))],
-)
+# Defer the CUDA check until pytest runs the test. Probing on import can start a driver thread
+# in the worker coordinator and prevent it from forking on Linux.
+_requires_cuda = pytest.mark.skipif("not torch.cuda.is_available()", reason="needs CUDA")
+_parallel_devices = pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=_requires_cuda)])
 
 
 @_parallel_devices
@@ -1769,7 +1769,7 @@ def test_parallel_compiled_models(predictor_cls, inplace):
         assert predictor(pages, workers=2).export() == reference
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@_requires_cuda
 @pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
 def test_parallel_bfloat16(predictor_cls):
     if not torch.cuda.is_bf16_supported(including_emulation=False):
