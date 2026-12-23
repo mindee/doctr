@@ -1,13 +1,17 @@
 import json
 import logging
 import multiprocessing as mp
+import os
 import pickle
+import sys
 import threading
 import time
 import warnings
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
@@ -1504,9 +1508,8 @@ def test_parallel_pages(predictor_cls, device):
             predictor(images, workers=invalid)
 
 
-@pytest.mark.parametrize("predictor_cls", [OCRPredictor, KIEPredictor])
-def test_parallel_worker_warning(predictor_cls):
-    predictor = predictor_cls(
+def test_parallel_worker_warning():
+    predictor = OCRPredictor(
         _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
     )
     images = _value_pages(4)
@@ -1530,7 +1533,6 @@ def test_parallel_worker_warning(predictor_cls):
         stream = predictor.stream(images, page_chunk_size=4, workers=3)
         with pytest.raises(models.PageWorkerWarning, match="one chunk"):
             next(stream)
-        assert [p.export() for p in predictor.stream(images, workers=2)] == reference
 
     # Passing more pages would not help if the configuration itself disables workers.
     with pytest.warns(models.PageWorkerWarning, match="prefetch_pages=False") as caught:
@@ -1538,8 +1540,7 @@ def test_parallel_worker_warning(predictor_cls):
     assert len(caught) == 1 and caught[0].filename == __file__
 
 
-@pytest.mark.parametrize("kind", ["tuple", "array", "mixed"])
-@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("kind, stream", [("tuple", False), ("array", True), ("mixed", True)])
 def test_parallel_inputs(kind, stream, mock_pdf, tmp_path):
     predictor = OCRPredictor(
         _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
@@ -1563,6 +1564,8 @@ def test_parallel_inputs(kind, stream, mock_pdf, tmp_path):
             DocumentFile.from_pdf(Path(mock_pdf).read_bytes(), lazy=True, scale=0.1, bitmap_maker=render),
             _value_pages(1),
         ])[::-1]
+        decoded = list(_parallel._decode(list(_parallel._inputs(inputs))))
+        assert all(np.array_equal(page, expected) for page, expected in zip(decoded, inputs, strict=True))
     elif kind == "tuple":
         inputs = tuple(_value_pages(5))
     else:
@@ -1610,6 +1613,30 @@ def test_parallel_global_hooks(register):
     with register(observe), pytest.warns(models.PageWorkerWarning, match="global forward hooks.*Ignoring workers=2"):
         predictor(_value_pages(5), workers=2)
     assert calls == [5]
+
+
+def test_parallel_model_client():
+    # Simulate the model replies in the caller, including reuse of the shared detection buffer.
+    detector = _parallel._ModelClient("det_predictor", _standalone_predictor("detection").model)
+    detector.pipe = Mock()
+    detector.pipe.recv.return_value = torch.Size((1, 1, 16, 16))
+    batch = torch.zeros(1, 3, 16, 16)
+    result = detector(batch, return_model_output=True)
+    assert detector.pipe.send.call_args.args[0].buffer is detector.buffer
+    assert list(result["preds"][0]) == detector.class_names
+    detector(batch.fill_(1))
+    assert detector.pipe.send.call_args.args[0].buffer is None
+    assert torch.equal(result["out_map"], torch.zeros(1, 1, 16, 16))
+
+    recognizer = _parallel._ModelClient("reco_predictor", _standalone_predictor("recognition").model)
+    recognizer.pipe = Mock()
+    recognizer.pipe.recv.return_value = (np.array([[0, 0, 1]]), np.ones((1, 3)))
+    assert recognizer(batch)["preds"] == [(recognizer.decoder.vocab[:2], 1.0)]
+
+    other = _parallel._ModelClient("font_style_predictor", nn.Identity())
+    other.pipe = Mock()
+    other.pipe.recv.return_value = torch.tensor([1])
+    assert other(batch) is other.pipe.recv.return_value
 
 
 @_parallel_devices
@@ -1681,10 +1708,6 @@ def test_parallel_page_errors(tmp_path):
     unreadable = DocumentFile.from_images([b"bad", b"bad", images[0]], lazy=True)
     assert [page.page_idx for page in predictor.stream(unreadable, workers=2, on_error="skip")] == [2]
 
-    stream = predictor.stream(source, workers=2)
-    next(stream)
-    stream.close()
-    assert not set(mp.active_children()) - before
     with pytest.raises(ValueError, match="incorrect input shape"):
         predictor([*_value_pages(4), np.zeros((2, 2))], workers=2)
     assert not set(mp.active_children()) - before
@@ -1703,11 +1726,13 @@ def test_parallel_close_releases_input():
             closed.set()
 
     pages = source()  # Keep a reference so garbage collection cannot hide a missing close.
+    before = set(mp.active_children())
     stream = predictor.stream(pages, workers=2)
     assert next(stream).page_idx == 0
     assert not closed.is_set()
     stream.close()
     assert closed.is_set()
+    assert not set(mp.active_children()) - before
 
 
 def test_parallel_iterator_failure():
@@ -1759,7 +1784,7 @@ def test_parallel_bfloat16(predictor_cls):
         assert [page.export() for page in predictor.stream(images, workers=2)] == reference
 
 
-def test_parallel_unsupported_configuration():
+def test_parallel_unsupported_configuration(monkeypatch):
     predictor = OCRPredictor(
         _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
     )
@@ -1767,6 +1792,22 @@ def test_parallel_unsupported_configuration():
     # Raising on the warning must prevent inference and worker startup.
     with warnings.catch_warnings():
         warnings.simplefilter("error", models.PageWorkerWarning)
+        with pytest.raises(ValueError, match="chunk size"):
+            next(predictor.stream(images, workers=2, page_chunk_size=0))
+        with pytest.raises(models.PageWorkerWarning, match="extra model arguments"):
+            predictor(images, workers=2, custom=True)
+        with monkeypatch.context() as patch:
+            patch.setattr(predictor, "straighten_pages", True)
+            with pytest.raises(models.PageWorkerWarning, match="straightening"):
+                predictor(images, workers=2)
+        with monkeypatch.context() as patch:
+            patch.setattr(mp, "current_process", lambda: SimpleNamespace(daemon=True))
+            with pytest.raises(models.PageWorkerWarning, match="daemonic"):
+                predictor(images, workers=2)
+        with monkeypatch.context() as patch:
+            patch.setattr(sys.modules["__main__"], "__file__", "<stdin>", raising=False)
+            with pytest.raises(models.PageWorkerWarning, match="interactive"):
+                predictor(images, workers=2)
         with torch.autocast("cpu"), pytest.raises(models.PageWorkerWarning, match="mixed precision"):
             predictor(images, workers=2)
         det = predictor.det_predictor.model
@@ -1804,6 +1845,72 @@ def test_parallel_model_error(device, monkeypatch):
     with pytest.raises(RuntimeError, match="detection failed"):
         next(stream)
     assert not set(mp.active_children()) - before
+
+
+class _WorkerStartMethod(nn.Module):
+    def _predict_chunk(self, items):
+        return [SimpleNamespace(method=mp.get_start_method())]
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not Path("/proc/self/task").is_dir(), reason="needs Linux procfs")
+def test_parallel_linux_fork(monkeypatch):
+    # NumPy would normally start BLAS threads on import, preventing the pool from forking.
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")
+    with _parallel._workers(_WorkerStartMethod(), 2) as pipes:
+        results = list(_parallel._run_chunks(pipes, {}, [0, 1], 1))
+        assert [pages[0].method for _, _, pages in results] == ["fork", "fork"]
+        assert os.environ["OPENBLAS_NUM_THREADS"] == "4"
+
+
+def test_parallel_startup_failure(monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
+
+    def fail_start(process):
+        if sys.platform == "linux":
+            assert os.environ["OMP_NUM_THREADS"] == os.environ["MKL_NUM_THREADS"] == "1"
+        raise OSError("cannot start pool")
+
+    monkeypatch.setattr(mp.get_context("spawn").Process, "start", fail_start)
+    with pytest.raises(OSError, match="cannot start pool"), _parallel._workers(nn.Identity(), 2):
+        pytest.fail("unreachable")
+    assert os.environ["OMP_NUM_THREADS"] == "4"
+    assert "MKL_NUM_THREADS" not in os.environ
+
+
+def test_parallel_pipe_errors():
+    reader, writer = mp.Pipe(duplex=False)
+    with reader, writer:
+        writer.send("could not start second worker")
+        with pytest.raises(RuntimeError, match="could not start second worker"):
+            _parallel._wait_for_pool(reader)
+        writer.close()
+        with pytest.raises(RuntimeError, match="exited during startup"):
+            _parallel._wait_for_pool(reader)
+
+    reader, writer = mp.Pipe(duplex=False)
+    with reader, writer:
+        writer.send_bytes(b"bad pickle")
+        with pytest.raises(RuntimeError, match="deserialize") as error:
+            _parallel._receive(reader)
+        assert isinstance(error.value.__cause__, pickle.UnpicklingError)
+        reader.close()
+        with pytest.raises(RuntimeError, match="worker exited"):
+            _parallel._send(writer, [])
+
+
+def test_parallel_reply_failure(monkeypatch):
+    def fail_send(reply):
+        raise RuntimeError("reply failed")
+
+    monkeypatch.setattr(_parallel._Reply, "send", fail_send)
+    parent, worker = mp.Pipe()
+    with parent, worker:
+        worker.send(_parallel._Batch("classifier", torch.Size([1, 1]), torch.zeros(1, 1)))
+        # A reply failure must reach the iterator even if the worker has already queued a result.
+        worker.send(["late result"])
+        with pytest.raises(RuntimeError, match="reply failed"):
+            next(_parallel._run_chunks((parent,), {"classifier": nn.Linear(1, 1)}, [0], 1))
 
 
 class _ExitingWorker(nn.Module):

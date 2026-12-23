@@ -216,9 +216,10 @@ class _OCRPredictor:
             on_error: what to do with a page of a lazy page source that cannot be read: "raise" (default) the error,
                 "skip" the page with a warning, or a callable to skip it and call with the index of the page and the
                 error. Errors raised by an iterator (e.g. a generator) end it: they are always raised.
-            workers: maximum number of CPU processes for page preparation and postprocessing. The models stay
-                in the calling process. Values 0 (default) and 1 start no workers. For nonempty inputs of known
-                size, docTR warns if there are fewer chunks than requested workers. A single known chunk runs locally.
+            workers: maximum number of CPU processes for page preparation and postprocessing (experimental).
+                The models stay in the calling process. Values 0 (default) and 1 start no workers.
+                For nonempty inputs of known size, docTR warns if there are fewer chunks than requested workers.
+                A single known chunk runs locally.
                 With two or more workers, docTR queues up to two chunks per worker and reads one chunk ahead.
             **kwargs: keyword arguments forwarded to the sub-predictors (as for a regular call)
 

@@ -94,9 +94,10 @@ class KIEPredictor(nn.Module, _KIEPredictor):
         Args:
             pages: a list of pages (numpy arrays of shape H x W x C), a lazy page source
                 (cf. `DocumentFile.from_pdf(..., lazy=True)`) or any iterable of pages
-            workers: maximum number of CPU processes for page preparation and postprocessing. The models stay
-                in the calling process. Values 0 (default) and 1 start no workers. For nonempty inputs of known
-                size, docTR warns if there are fewer chunks than requested workers. A single known chunk runs locally.
+            workers: maximum number of CPU processes for page preparation and postprocessing (experimental).
+                The models stay in the calling process. Values 0 (default) and 1 start no workers.
+                For nonempty inputs of known size, docTR warns if there are fewer chunks than requested workers.
+                A single known chunk runs locally.
                 With two or more workers, even lists are split into chunks, which can change recognition batches.
             **kwargs: keyword arguments forwarded to the sub-predictors, and `on_error` for lazy page sources
                 (cf. :meth:`stream`): "skip" leaves out the pages that cannot be read instead of raising an error

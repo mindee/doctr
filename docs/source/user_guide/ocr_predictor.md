@@ -356,9 +356,10 @@ their current device.
   64 pages use two workers and 32 pages use none.
 
 Workers can speed up long calls when the GPU often waits for the CPU to prepare pages or process results.
-If inference already keeps the GPU busy, expect little benefit. On CPU, workers compete with PyTorch for cores.
-Starting processes and sending images can slow down short calls. Time complete calls on your documents,
-starting with `workers=0`. The example uses four workers as a starting point.
+The speedup depends on your CPU, GPU, models and documents. Even a hundred pages may be too few to
+offset process startup and data transfer. If inference already keeps the GPU busy, expect little benefit.
+On CPU, workers compete with PyTorch for cores. Time complete calls on your documents, starting with
+`workers=0`. The example uses four workers as a starting point.
 
 Use uncompiled models with an FP32 detector or a BF16 detector on CUDA. With unsupported settings, docTR
 emits `doctr.models.PageWorkerWarning` and runs without workers. These settings include forward hooks

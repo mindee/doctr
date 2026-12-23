@@ -3,7 +3,8 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
-"""Run OCR chunks on CPU workers while keeping all models in the calling process.
+"""
+Run OCR chunks on CPU workers while keeping all models in the calling process.
 
 Each worker handles one chunk and requests one model batch at a time. The caller
 services requests as they arrive, but yields predictions in the original order.
@@ -21,11 +22,11 @@ import warnings
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager, nullcontext, suppress
 from copy import copy, deepcopy
 from itertools import groupby
 from math import ceil
-from multiprocessing.connection import Connection, wait
+from multiprocessing.connection import wait
 from typing import Any, NamedTuple
 
 import cv2
@@ -40,6 +41,15 @@ from doctr.models.detection._utils.pytorch import _postprocess_maps
 from doctr.models.recognition.crnn.pytorch import CTCPostProcessor
 from doctr.models.utils import _CompiledModule
 from doctr.utils.multithreading import _until_stopped, chunked
+
+if sys.platform == "win32":
+    from multiprocessing.connection import PipeConnection as Connection
+else:
+    from multiprocessing.connection import Connection
+
+__all__ = ["PageWorkerWarning"]
+
+_pool_start_lock = threading.Lock()
 
 
 class PageWorkerWarning(UserWarning):
@@ -117,9 +127,9 @@ class _ModelClient(nn.Module):
 
 
 @torch.inference_mode()
-def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> None:
+def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> None:  # pragma: no cover
     """Run one CPU predictor, requesting model batches from the caller."""
-    # A fork inherits the other workers' pipe ends. Close them so a worker death reaches the caller.
+    # Close inherited pipes so the caller sees EOF if the coordinator or another worker dies.
     for other in others:
         other.close()
     torch.set_num_threads(1)
@@ -155,7 +165,7 @@ def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> N
         pipe.close()
 
 
-def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) -> None:
+def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) -> None:  # pragma: no cover
     """Own the workers so closing the control pipe can interrupt even a blocked decoder."""
     if torch.cuda.is_initialized():
         control.send("CUDA initialized on import. Create the model inside the __main__ guard.")
@@ -165,11 +175,11 @@ def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) ->
     torch.set_num_threads(1)
     cv2.setNumThreads(1)
     can_fork = sys.platform == "linux" and os.path.isdir("/proc/self/task") and len(os.listdir("/proc/self/task")) == 1
-    ctx = mp.get_context("fork" if can_fork else "spawn")
+    ctx = mp.get_context("fork") if can_fork else mp.get_context("spawn")
     jobs = []
     try:
         for i, pipe in enumerate(pipes):
-            inherited = pipes[i + 1 :] if can_fork else ()
+            inherited = (control, *pipes[i + 1 :]) if can_fork else ()
             child = ctx.Process(target=_work, args=(pipe, predictor, inherited), daemon=True)
             try:
                 child.start()
@@ -192,6 +202,37 @@ def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) ->
 
 
 @contextmanager
+def _single_threaded_env() -> Generator[None, None, None]:
+    """Limit BLAS threads before the Linux pool imports NumPy so it can safely fork."""
+    # Serialize docTR launches. Unrelated threads can still see the temporary process-wide values.
+    names = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+    with _pool_start_lock:
+        previous = {name: os.environ.get(name) for name in names}
+        try:
+            os.environ.update(dict.fromkeys(names, "1"))
+            yield
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+
+def _wait_for_pool(control: Connection) -> None:
+    """Distinguish a reported worker error from a coordinator that died during startup."""
+    try:
+        error = control.recv()
+    except EOFError as exc:
+        raise RuntimeError(
+            "OCR workers exited during startup. Check stderr for import or initialization errors "
+            "and use a __main__ guard in scripts."
+        ) from exc
+    if error is not None:
+        raise RuntimeError(error)
+
+
+@contextmanager
 def _workers(predictor: Any, count: int) -> Generator[tuple[Connection, ...], None, None]:
     """Start an isolated pool and release it on completion, failure or early close."""
     ctx = mp.get_context("spawn")
@@ -207,22 +248,15 @@ def _workers(predictor: Any, count: int) -> Generator[tuple[Connection, ...], No
 
     try:
         try:
-            pool.start()
+            with _single_threaded_env() if sys.platform == "linux" else nullcontext():
+                pool.start()
         finally:
             remote.close()
             for pipe in children:
                 pipe.close()
         # A retained stream can outlive the main program. Wake the coordinator before Python joins it.
         atexit.register(stop)
-        try:
-            error = control.recv()
-        except EOFError as exc:
-            raise RuntimeError(
-                "OCR workers exited during startup. Check stderr for import or initialization errors "
-                "and use a __main__ guard in scripts."
-            ) from exc
-        if error is not None:
-            raise RuntimeError(error)
+        _wait_for_pool(control)
         yield parents
     finally:
         atexit.unregister(stop)
@@ -296,7 +330,9 @@ def _has_custom_postprocessing(predictor: Any) -> bool:
     decoder = getattr(predictor.reco_predictor.model, "postprocessor", None)
     if type(predictor.doc_builder) not in (DocumentBuilder, KIEDocumentBuilder):
         return True
-    if isinstance(decoder, CTCPostProcessor) and type(decoder) is not CTCPostProcessor:
+    # A CTC subclass can override decoding that the split inference path would bypass.
+    decoder_type = type(decoder)
+    if issubclass(decoder_type, CTCPostProcessor) and decoder_type is not CTCPostProcessor:
         return True
     # Plain Python objects are outside the module tree. Instance callbacks may carry state or be unpicklable.
     for obj in (detector, decoder, predictor.doc_builder):
@@ -320,6 +356,11 @@ def _unsupported_reason(predictor: Any, kwargs: dict[str, Any], prefetch: bool) 
     main_file = getattr(sys.modules.get("__main__"), "__file__", None)
     if str(main_file).startswith("<"):
         return "an interactive session"
+    return _unsupported_model(predictor)
+
+
+def _unsupported_model(predictor: Any) -> str | None:
+    """Check that splitting the predictor preserves model behavior."""
     # Global hooks, like hooks on individual modules, would miss calls in spawned processes.
     if nn.modules.module._global_forward_hooks or nn.modules.module._global_forward_pre_hooks:
         return "global forward hooks"
@@ -350,7 +391,9 @@ def _unsupported_reason(predictor: Any, kwargs: dict[str, Any], prefetch: bool) 
 
 def check_workers(workers: int) -> None:
     """Validate the public option before reading any input."""
-    if type(workers) is not int or workers < 0:
+    # Require a plain Python integer. In particular, bool is a subclass of int.
+    worker_type = type(workers)
+    if worker_type is not int or workers < 0:
         raise ValueError("workers must be a non-negative integer")
 
 
@@ -411,9 +454,12 @@ def _inputs(source: PageSource) -> Iterator[Any]:
         if ref is None:
             return False
         page = ref.source
-        if type(page) is ImageSource:
+        # Subclasses may override loading or contain unpicklable callbacks.
+        if type(page) not in (ImageSource, PDFSource):
+            return False
+        if isinstance(page, ImageSource):
             return not isinstance(page.files[0], bytes)
-        return type(page) is PDFSource and not isinstance(page.file, bytes) and not page.render_kwargs
+        return isinstance(page, PDFSource) and not isinstance(page.file, bytes) and not page.render_kwargs
 
     for by_reference, indices in groupby(range(len(source)), can_send):
         if by_reference:
@@ -479,6 +525,25 @@ def _receive(pipe: Connection) -> Any:
         raise RuntimeError("Could not deserialize an OCR worker response") from exc
 
 
+def _handle_requests(
+    pipes: Iterable[Connection],
+    models: dict[str, Any],
+    buffers: dict[Connection, dict[str, torch.Tensor]],
+    replies: deque[_Reply],
+    finish: Callable[[Connection, Any], None],
+) -> None:
+    """Queue model replies and report completed chunks or failures to the caller."""
+    for pipe in pipes:
+        try:
+            msg = _receive(pipe)
+            if isinstance(msg, _Batch):
+                replies.append(_infer(pipe, models, buffers[pipe], msg))
+                continue
+        except Exception as exc:
+            msg = exc
+        finish(pipe, msg)
+
+
 def _dispatch(
     pipes: tuple[Connection, ...],
     models: dict[str, Any],
@@ -509,15 +574,7 @@ def _dispatch(
         if pending is not None and idle and len(busy) + len(ready) < 2 * len(pipes):
             connections.append(reader)
         readable = wait(connections, timeout=0 if replies else None)
-        for pipe in busy.keys() & readable:
-            try:
-                msg = _receive(pipe)
-                if isinstance(msg, _Batch):
-                    replies.append(_infer(pipe, models, buffers[pipe], msg))
-                    continue
-            except Exception as exc:
-                msg = exc
-            finish(pipe, msg)
+        _handle_requests(busy.keys() & readable, models, buffers, replies, finish)
         if pending is not None and reader in readable:
             reader.recv_bytes()
             try:
