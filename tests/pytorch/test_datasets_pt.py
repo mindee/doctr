@@ -1,8 +1,9 @@
 import json
 import os
 from contextlib import contextmanager
-from shutil import move
+from shutil import make_archive, move
 
+import h5py
 import numpy as np
 import pytest
 import torch
@@ -755,6 +756,54 @@ def test_svhn(input_size, num_samples, rotate, recognition, detection, mock_svhn
             cache_dir="/".join(mock_svhn_dataset.split("/")[:-2]),
             cache_subdir=mock_svhn_dataset.split("/")[-2],
         )
+
+
+@pytest.mark.parametrize("recognition", [True, False])
+def test_svhn_digit_zero(recognition, tmp_path, monkeypatch):
+    # The classes of SVHN go from 1 to 10, where 10 is the digit 0: the house numbers 100 and 0
+    house_numbers = {"1.png": [1, 10, 10], "2.png": [10]}
+    train_root = tmp_path / "svhn" / "train"
+    train_root.mkdir(parents=True)
+    # Same layout as the original file: the values are references, except the ones of an image with a single digit
+    with h5py.File(train_root / "digitStruct.mat", "w") as f:
+        names = f.create_dataset("digitStruct/name", (len(house_numbers), 1), dtype=h5py.ref_dtype)
+        bboxes = f.create_dataset("digitStruct/bbox", (len(house_numbers), 1), dtype=h5py.ref_dtype)
+        for idx, (img_name, digits) in enumerate(house_numbers.items()):
+            Image.new("RGB", (64, 32)).save(train_root / img_name)
+            name = f.create_dataset(f"refs/name_{idx}", data=np.array([[ord(char)] for char in img_name], np.uint16))
+            names[idx, 0] = name.ref
+            bbox = f.create_group(f"refs/bbox_{idx}")
+            bboxes[idx, 0] = bbox.ref
+            num_digits = len(digits)
+            for key, values in {
+                "height": [20] * num_digits,
+                "label": digits,
+                "left": [5 + 15 * pos for pos in range(num_digits)],
+                "top": [5] * num_digits,
+                "width": [10] * num_digits,
+            }.items():
+                if num_digits == 1:
+                    bbox.create_dataset(key, data=np.array([values], np.float64))
+                    continue
+                refs = bbox.create_dataset(key, (num_digits, 1), dtype=h5py.ref_dtype)
+                for pos, value in enumerate(values):
+                    refs[pos, 0] = f.create_dataset(f"refs/{key}_{idx}_{pos}", data=np.array([[value]], np.float64)).ref
+
+    archive_path = make_archive(str(tmp_path / "svhn_train"), "tar", tmp_path / "svhn")
+    monkeypatch.setattr(datasets.SVHN, "TRAIN", (archive_path, None, "svhn_train.tar"))
+    ds = datasets.SVHN(
+        train=True,
+        download=True,
+        recognition_task=recognition,
+        cache_dir=str(tmp_path.parent),
+        cache_subdir=tmp_path.name,
+    )
+
+    targets = [ds[idx].target for idx in range(len(ds))]
+    if recognition:
+        assert targets == ["1", "0", "0", "0"]
+    else:
+        assert [target["labels"] for target in targets] == [["1", "0", "0"], ["0"]]
 
 
 @pytest.mark.parametrize("rotate", [True, False])
