@@ -17,10 +17,9 @@ from tqdm import tqdm
 from doctr.io import ConcatSource, Document, DocumentFile, PageDecodeError, PageSource
 from doctr.io.figures import IMAGE_FORMATS, IMAGE_MODES, FigureEncoder
 from doctr.io.sources import _is_pdf
-from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
-
 from doctr.models import ocr_predictor
 from doctr.models._utils import _CONFIDENCE_AGGREGATIONS
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -612,7 +611,10 @@ def _parse_args(argv=None):
         "--keep_reading_order", action="store_true", help="arrange the content of every page in reading order"
     )
     parser.add_argument(
-        "--paragraph_gap", type=float, default=DEFAULT_PARAGRAPH_GAP, help="maximum vertical gap between stacked lines in reading order"
+        "--paragraph_gap",
+        type=float,
+        default=DEFAULT_PARAGRAPH_GAP,
+        help="maximum vertical gap between stacked lines in reading order",
     )
 
     # output options
