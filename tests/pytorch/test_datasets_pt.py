@@ -713,6 +713,45 @@ def test_imgur5k_dataset(input_size, num_samples, rotate, recognition, detection
         datasets.IMGUR5K(*mock_imgur5k, train=True, recognition_task=True, detection_task=True)
 
 
+@pytest.mark.parametrize("angle", [30.0, -120.0])
+def test_imgur5k_polygons(angle, tmp_path):
+    # A word box rotated counterclockwise (the convention of the annotations): left half red, right half blue
+    center, (w, h) = np.array([200.0, 150.0]), (160.0, 40.0)
+    right = np.array([np.cos(np.deg2rad(angle)), -np.sin(np.deg2rad(angle))])  # y axis from top to bottom
+    down = np.array([np.sin(np.deg2rad(angle)), np.cos(np.deg2rad(angle))])
+    corners = np.stack([center + x * w / 2 * right + y * h / 2 * down for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    ys, xs = np.mgrid[0:300, 0:400]
+    offsets = np.stack([xs, ys], axis=-1) - center
+    inside = (np.abs(offsets @ right) <= w / 2) & (np.abs(offsets @ down) <= h / 2)
+    img = np.full((300, 400, 3), 255, dtype=np.uint8)
+    img[inside & (offsets @ right < 0)] = (255, 0, 0)
+    img[inside & (offsets @ right >= 0)] = (0, 0, 255)
+
+    img_folder = tmp_path / "images"
+    img_folder.mkdir()
+    for name in ("a", "b"):  # 1 training sample with the 90 / 10 split
+        Image.fromarray(img).save(img_folder / f"{name}.png")
+    label_path = tmp_path / "imgur5k_annotations.json"
+    bounding_box = f"[{center[0]}, {center[1]}, {w}, {h}, {angle}]"
+    label_path.write_text(
+        json.dumps({
+            "index_to_ann_map": {name: [f"{name}_0"] for name in ("a", "b")},
+            "ann_id": {f"{name}_0": {"word": "hello", "bounding_box": bounding_box} for name in ("a", "b")},
+        })
+    )
+
+    ds = datasets.IMGUR5K(str(img_folder), str(label_path), use_polygons=True, detection_task=True)
+    # Top left, top right, bottom right, bottom left corners
+    np.testing.assert_allclose(ds[0].target[0] * [400, 300], corners, atol=1e-2)
+
+    ds = datasets.IMGUR5K(str(img_folder), str(label_path), use_polygons=True, recognition_task=True)
+    crop = ds[0].image  # the word is upright: wider than high, read from left to right
+    assert crop.shape[-1] > 3 * crop.shape[-2]
+    red, _, blue = crop.mean(dim=1)
+    assert red[5:70].min() > 0.9 and blue[5:70].max() < 0.1
+    assert blue[-70:-5].min() > 0.9 and red[-70:-5].max() < 0.1
+
+
 @pytest.mark.parametrize("rotate", [True, False])
 @pytest.mark.parametrize(
     "input_size, num_samples, recognition, detection",
