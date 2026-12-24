@@ -167,7 +167,7 @@ def visualize_page(
     add_labels: bool = True,
     **kwargs: Any,
 ) -> Figure:
-    """Visualize a full page with predicted blocks, lines and words
+    """Visualize a full page with predicted blocks, lines, words, tables and formulas
 
     >>> import numpy as np
     >>> import matplotlib.pyplot as plt
@@ -298,6 +298,42 @@ def visualize_page(
                 ax.add_patch(rect)
                 if interactive:
                     artists.append(rect)
+
+    # The text of the tables and formulas is not part of the blocks
+    entries = [cell for table in page.get("tables", []) for cell in table["cells"]] + page.get("formulas", [])
+    if not words_only:
+        for table in page.get("tables", []):
+            rect = create_obj_patch(
+                table["geometry"], page["dimensions"], label="table", color=(0, 1, 0), linewidth=1, **kwargs
+            )
+            ax.add_patch(rect)
+            if interactive:
+                artists.append(rect)
+    for entry in entries:
+        # An empty table cell holds no word
+        if words_only and not entry["value"]:
+            continue
+        # matplotlib reads the text between two dollar signs as math, e.g. in "$100 to $200"
+        value = entry["value"].replace("$", r"\$")
+        rect = create_obj_patch(
+            entry["geometry"],
+            page["dimensions"],
+            label=f"{value} (confidence: {entry['confidence']:.2%})",
+            color=(0, 0, 1),
+            **kwargs,
+        )
+        ax.add_patch(rect)
+        if interactive:
+            artists.append(rect)
+        elif add_labels and len(entry["geometry"]) == 2:
+            ax.text(
+                int(page["dimensions"][1] * entry["geometry"][0][0]),
+                int(page["dimensions"][0] * entry["geometry"][0][1]),
+                value,
+                size=10,
+                alpha=0.5,
+                color=(0, 0, 1),
+            )
 
     if interactive:
         import mplcursors
