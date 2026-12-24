@@ -18,6 +18,7 @@ from doctr.file_utils import CLASS_NAME
 
 from ...classification import mobilenet_v3_large
 from ...utils import _bf16_to_float32, load_pretrained_params
+from .._utils.pytorch import _postprocess_maps
 from .base import DBPostProcessor, _DBNet
 
 __all__ = ["DBNet", "db_resnet50", "db_resnet34", "db_mobilenet_v3_large"]
@@ -192,6 +193,10 @@ class DBNet(_DBNet, nn.Module):
         """
         load_pretrained_params(self, path_or_url, **kwargs)
 
+    def _compute_probability_map(self, logits: torch.Tensor) -> torch.Tensor:
+        """Convert the detector's raw logits to per-pixel probabilities."""
+        return _bf16_to_float32(torch.sigmoid(logits))
+
     def forward(
         self,
         x: torch.Tensor,
@@ -212,22 +217,13 @@ class DBNet(_DBNet, nn.Module):
             return out
 
         if return_model_output or target is None or return_preds:
-            prob_map = _bf16_to_float32(torch.sigmoid(logits))
+            prob_map = self._compute_probability_map(logits)
 
         if return_model_output:
             out["out_map"] = prob_map
 
         if target is None or return_preds:
-            # Disable for torch.compile compatibility
-            @torch.compiler.disable
-            def _postprocess(prob_map: torch.Tensor) -> list[dict[str, Any]]:
-                return [
-                    dict(zip(self.class_names, preds))
-                    for preds in self.postprocessor(prob_map.detach().cpu().permute((0, 2, 3, 1)).numpy())
-                ]
-
-            # Post-process boxes (keep only text predictions)
-            out["preds"] = _postprocess(prob_map)
+            out["preds"] = _postprocess_maps(prob_map, self.postprocessor, self.class_names)
 
         if target is not None:
             thresh_map = self.thresh_head(feat_concat)

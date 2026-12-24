@@ -330,8 +330,8 @@ for page in predictor.stream(doc):
 
 Page sources, iterators (e.g. a generator of frames) and `stream()` are processed chunk by chunk, and `page_idx` is
 always the index of the page in the whole input. Hooks are therefore called once per chunk, with the location
-predictions of its pages. Lists and tuples of pages are processed in a single pass, as a whole: pass them to `stream()`
-to process them chunk by chunk.
+predictions of its pages. By default, a direct call processes lists and tuples in one pass. Use `stream()` to
+process them chunk by chunk.
 
 On large collections, a single unreadable file should not stop the whole run: with `on_error="skip"`, the pages that
 cannot be read are left out with a warning (their `page_idx` shows as a gap), and the run goes on. A callable receives
@@ -342,6 +342,56 @@ skipped = []
 for page in predictor.stream(doc, on_error=lambda page_idx, error: skipped.append((page_idx, str(error)))):
     ...
 ```
+
+### Process page chunks in parallel (experimental)
+
+`workers` sets the maximum number of CPU processes that prepare pages and postprocess model outputs.
+The calling process always runs the models. PyTorch keeps its CPU thread settings and the models stay on
+their current device.
+
+- With **`0` (default) or `1`**, docTR starts no page workers. PyTorch can still use multiple CPU cores or a GPU,
+  and docTR can read the next chunk of a lazy document in a background thread.
+- With **`2` or more**, workers handle different chunks while the models run. Results stay in page order.
+  Each worker needs a separate chunk (`page_chunk_size`, 32 pages by default). For example, with `workers=4`,
+  64 pages use two workers and 32 pages use none.
+
+Workers can speed up long calls when the GPU often waits for the CPU to prepare pages or process results.
+The speedup depends on your CPU, GPU, models and documents. Even a hundred pages may be too few to
+offset process startup and data transfer. If inference already keeps the GPU busy, expect little benefit.
+On CPU, workers compete with PyTorch for cores. Time complete calls on your documents, starting with
+`workers=0`. The example uses four workers as a starting point.
+
+Use uncompiled models with an FP32 detector or a BF16 detector on CUDA. With unsupported settings, docTR
+emits `doctr.models.PageWorkerWarning` and runs without workers. These settings include forward hooks
+(including `add_whitelist`), custom or random preprocessing transforms, custom modules or document builders,
+layout detection, page straightening, autocast and FP16 detectors. The same warning tells you when a
+nonempty input of known size has fewer chunks than requested workers. With `stream()`, catch the warning
+when you start iterating. docTR never consumes a generator to count its pages.
+
+```python
+from doctr.io import DocumentFile
+from doctr.models import ocr_predictor
+
+if __name__ == "__main__":
+    predictor = ocr_predictor(pretrained=True).cuda()
+    with DocumentFile.from_files("invoices/", lazy=True) as pages:
+        result = predictor(pages, workers=4)
+```
+
+- Pass `workers` to an OCR or KIE call or to `predictor.stream()`. Keep model creation and inference
+  inside the main guard because child processes import the script. Call `stream.close()` if you stop early.
+  Closing waits for any page the input iterator is currently reading.
+- Use the same inputs as usual, including lists, tuples, arrays, generators and mixed documents. Workers
+  can open local image and PDF paths directly. For bytes or custom readers, the caller decodes the pages
+  and sends the images to the workers. Sending large arrays can delay inference and use more RAM.
+  Try a smaller `page_chunk_size` for these inputs.
+- To transform input images in order, pass a generator such as `predictor.stream((prepare(p) for p in pages), workers=4)`.
+  The caller runs `prepare` in a background thread. Workers receive the transformed images.
+- Allow RAM for up to two queued chunks per worker, one chunk being read and the results you keep.
+  Two RGB pages at 1024 × 1024 in FP32 need 24 MiB per worker in `/dev/shm`, plus recognition buffers.
+- Workers split in-memory inputs into chunks too. Different recognition batches can cause small numerical
+  differences. Compare with `stream()` using the same chunk size.
+- Set `DOCTR_MULTIPROCESSING_DISABLE=TRUE` to disable page workers without a warning.
 
 ## Next steps
 

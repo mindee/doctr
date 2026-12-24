@@ -58,6 +58,12 @@ Half precision is only supported on GPU devices. The [CLI](../user_guide/cli.md)
 compatible GPUs.
 :::
 
+## Page workers
+
+For long OCR or KIE calls, try [page workers](../user_guide/ocr_predictor.md#process-page-chunks-in-parallel-experimental)
+if the GPU often waits for CPU preprocessing or postprocessing. Workers use more RAM and can slow down short
+calls. Compare the full call time against your usual settings, including any compilation or precision options.
+
 ## Batch sizes
 
 The predictor processes pages and word crops in batches: `det_bs` pages at a time for detection (default `2`) and

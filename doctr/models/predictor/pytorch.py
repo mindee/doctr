@@ -50,9 +50,8 @@ class OCRPredictor(nn.Module, _OCRPredictor):
             detected table are regrouped into a structured table and removed from the regular text output.
         formula_predictor: optional formula recognition module. Requires `layout_predictor`: formula regions are
             located by the layout model, masked out of the text detection, cropped, and read as LaTeX by this module.
-        page_chunk_size: the maximum number of pages processed at once (32 by default) for lazy page sources
-            (cf. `DocumentFile.from_pdf(..., lazy=True)`), iterators and :meth:`stream`, with a memory footprint that
-            does not grow with the number of pages. Lists and tuples of pages are processed in a single pass.
+        page_chunk_size: maximum pages per chunk (32 by default) for lazy page sources, iterators, :meth:`stream`
+            and calls with page workers. By default, a direct call processes lists and tuples in one pass.
         **kwargs: keyword args of `DocumentBuilder`
     """
 
@@ -111,21 +110,27 @@ class OCRPredictor(nn.Module, _OCRPredictor):
     def forward(
         self,
         pages: Sequence[np.ndarray] | Iterable[np.ndarray],
+        *,
+        workers: int = 0,
         **kwargs: Any,
     ) -> Document:
         """Predict on a document
 
         Args:
-            pages: a list of pages (numpy arrays of shape H x W x C), processed in a single pass, or a lazy page
-                source (cf. `DocumentFile.from_pdf(..., lazy=True)`) or any iterable of pages, processed chunk by
-                chunk (`page_chunk_size` pages at a time) with a bounded memory footprint
+            pages: a list of pages (numpy arrays of shape H x W x C), a lazy page source
+                (cf. `DocumentFile.from_pdf(..., lazy=True)`) or any iterable of pages
+            workers: maximum number of CPU processes for page preparation and postprocessing (experimental).
+                The models stay in the calling process. Values 0 (default) and 1 start no workers.
+                For nonempty inputs of known size, docTR warns if there are fewer chunks than requested workers.
+                A single known chunk runs locally.
+                With two or more workers, even lists are split into chunks, which can change recognition batches.
             **kwargs: keyword arguments forwarded to the sub-predictors, and `on_error` for lazy page sources
                 (cf. :meth:`stream`): "skip" leaves out the pages that cannot be read instead of raising an error
 
         Returns:
             the predicted document
         """
-        return self._run(pages, **kwargs)
+        return self._run(pages, workers=workers, **kwargs)
 
     @torch.inference_mode()
     def _predict_pages(
