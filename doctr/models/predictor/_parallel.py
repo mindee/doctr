@@ -3,19 +3,16 @@
 # This program is licensed under the Apache License 2.0.
 # See LICENSE or go to <https://opensource.org/licenses/Apache-2.0> for full license details.
 
-"""
-Run OCR chunks on CPU workers while keeping all models in the calling process.
+"""Run OCR chunks on CPU workers while keeping all models in the calling process."""
 
-Each worker handles one chunk and requests one model batch at a time. The caller
-services requests as they arrive, but yields predictions in the original order.
-Keep the attributes mirrored in _ModelClient in sync with what predictors read
-from their models. New model output formats also need a matching _infer path.
-"""
+# Each worker handles one chunk and requests one model batch at a time. The caller
+# services requests as they arrive, but yields predictions in the original order.
+# Keep the attributes mirrored in _ModelClient in sync with what predictors read
+# from their models. New model output formats also need a matching _infer path.
 
 import atexit
 import multiprocessing as mp
 import os
-import pickle
 import sys
 import threading
 import traceback
@@ -28,6 +25,7 @@ from copy import copy, deepcopy
 from itertools import groupby
 from math import ceil
 from multiprocessing.connection import wait
+from pickle import PicklingError  # nosec B403
 from typing import Any, NamedTuple
 
 import cv2
@@ -249,7 +247,7 @@ def _transfer_errors() -> Generator[None, None, None]:
     try:
         yield
     except (TypeError, AttributeError) as exc:
-        raise pickle.PicklingError(str(exc)) from exc
+        raise PicklingError(str(exc)) from exc
 
 
 @contextmanager
@@ -536,7 +534,7 @@ def parallel_pages(
         try:
             cpu, models = _split_predictor(predictor)
             pipes = stack.enter_context(_workers(cpu, workers))
-        except pickle.PicklingError as exc:
+        except PicklingError as exc:
             _warn_workers(f"Cannot transfer the predictor to page workers ({exc}). Ignoring workers={workers}.")
             yield None
             return

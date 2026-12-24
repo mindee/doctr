@@ -11,10 +11,11 @@ from .formula.zoo import formula_predictor
 from .kie_predictor import KIEPredictor
 from .layout.zoo import layout_predictor
 from .predictor import OCRPredictor
+from .predictor._parallel import PageWorkerWarning
 from .recognition.zoo import recognition_predictor
 from .table_structure.zoo import table_predictor
 
-__all__ = ["ocr_predictor", "kie_predictor"]
+__all__ = ["ocr_predictor", "kie_predictor", "PageWorkerWarning"]
 
 
 def _predictor(

@@ -4,6 +4,5 @@ from .recognition import *
 from .layout import *
 from .table_structure import *
 from .formula import *
-from .predictor._parallel import *
 from .zoo import *
 from .factory import *
