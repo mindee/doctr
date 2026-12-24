@@ -587,6 +587,17 @@ def test_gaussian_noise(input_dtype, input_shape):
     assert repr(transform) == "GaussianNoise(mean=0.0, std=1.0)"
 
 
+def test_gaussian_noise_distribution():
+    torch.manual_seed(0)
+    # A mid-gray image and a small std, so that the clamping to [0, 1] does not change the noise
+    image = torch.full((3, 256, 256), 0.5)
+    noise = GaussianNoise(mean=0.1, std=0.05)(Sample(image=image)).image - image
+    assert noise.mean().item() == pytest.approx(0.1, abs=1e-3)
+    assert noise.std().item() == pytest.approx(0.05, abs=1e-3)
+    # About 31.7% of a normal distribution lies more than one std away from its mean
+    assert ((noise - 0.1).abs() > 0.05).float().mean().item() == pytest.approx(0.317, abs=0.01)
+
+
 @pytest.mark.parametrize(
     "input_dtype, input_shape",
     [

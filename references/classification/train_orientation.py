@@ -317,7 +317,7 @@ def main(args):
                 T.Resize(input_size, preserve_aspect_ratio=True, symmetric_pad=True),
                 # Augmentations (independent of the orientation)
                 T.RandomApply(T.ColorInversion(), 0.1),
-                T.RandomApply(T.GaussianNoise(mean=0.1, std=0.1), 0.1),
+                T.RandomApply(T.GaussianNoise(mean=0.1, std=0.058), 0.1),
                 T.RandomApply(T.RandomShadow(), 0.2),
                 T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.3),
                 T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),

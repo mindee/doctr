@@ -89,7 +89,7 @@ def train_transforms(input_size: int, inversion_p: float = 0.1) -> Compose:
         T.RandomApply(
             T.OneOf([
                 T.GaussianBlur(sigma=(0.3, 1.0)),
-                T.GaussianNoise(mean=0, std=0.06),
+                T.GaussianNoise(mean=0, std=0.035),
                 T.JPEGCompression(quality_range=(30, 80), p=1),
             ]),
             0.3,
