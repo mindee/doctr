@@ -136,8 +136,9 @@ class _OCRPredictor:
         if isinstance(pages, (list, tuple, np.ndarray)):
             count = worker_count(self, pages, self.page_chunk_size, workers, kwargs)
             if count:
-                results = parallel_pages(self, pages, self.page_chunk_size, count, on_error)
-                return self._document_cls(pages=list(results))
+                with parallel_pages(self, pages, self.page_chunk_size, count, on_error) as results:
+                    if results is not None:
+                        return self._document_cls(pages=list(results))
             return self._predict_pages(list(pages), **kwargs)
         if workers:
             kwargs["workers"] = workers
@@ -235,8 +236,10 @@ class _OCRPredictor:
         chunk_size = self.page_chunk_size if page_chunk_size is None else page_chunk_size
         count = worker_count(self, pages, chunk_size, workers, kwargs, prefetch_pages)
         if count:
-            yield from parallel_pages(self, pages, chunk_size, count, on_error)
-            return
+            with parallel_pages(self, pages, chunk_size, count, on_error) as results:
+                if results is not None:
+                    yield from results
+                    return
         source = pages if isinstance(pages, PageSource) else None
         # Unreadable pages of a source are replaced by placeholders: the iteration goes on when they are skipped, and
         # otherwise the error is raised at their position, once the readable pages before them are yielded

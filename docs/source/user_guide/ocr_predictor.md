@@ -363,10 +363,10 @@ On CPU, workers compete with PyTorch for cores. Time complete calls on your docu
 
 Use uncompiled models with an FP32 detector or a BF16 detector on CUDA. With unsupported settings, docTR
 emits `doctr.models.PageWorkerWarning` and runs without workers. These settings include forward hooks
-(including `add_whitelist`), custom modules or document builders, layout detection, page straightening,
-autocast and FP16 detectors. The same warning tells you when a nonempty input of known size has fewer chunks
-than requested workers. With `stream()`, catch the warning when you start iterating. docTR never consumes
-a generator to count its pages.
+(including `add_whitelist`), custom or random preprocessing transforms, custom modules or document builders,
+layout detection, page straightening, autocast and FP16 detectors. The same warning tells you when a
+nonempty input of known size has fewer chunks than requested workers. With `stream()`, catch the warning
+when you start iterating. docTR never consumes a generator to count its pages.
 
 ```python
 from doctr.io import DocumentFile
@@ -385,6 +385,8 @@ if __name__ == "__main__":
   can open local image and PDF paths directly. For bytes or custom readers, the caller decodes the pages
   and sends the images to the workers. Sending large arrays can delay inference and use more RAM.
   Try a smaller `page_chunk_size` for these inputs.
+- To transform input images in order, pass a generator such as `predictor.stream((prepare(p) for p in pages), workers=4)`.
+  The caller runs `prepare` in a background thread. Workers receive the transformed images.
 - Allow RAM for up to two queued chunks per worker, one chunk being read and the results you keep.
   Two RGB pages at 1024 × 1024 in FP32 need 24 MiB per worker in `/dev/shm`, plus recognition buffers.
 - Workers split in-memory inputs into chunks too. Different recognition batches can cause small numerical

@@ -15,6 +15,7 @@ from their models. New model output formats also need a matching _infer path.
 import atexit
 import multiprocessing as mp
 import os
+import pickle
 import sys
 import threading
 import traceback
@@ -22,7 +23,7 @@ import warnings
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import closing, contextmanager, nullcontext, suppress
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from copy import copy, deepcopy
 from itertools import groupby
 from math import ceil
@@ -32,14 +33,18 @@ from typing import Any, NamedTuple
 import cv2
 import numpy as np
 import torch
+from langdetect import DetectorFactory
 from torch import nn
+from torchvision.transforms import Normalize, v2
 
 from doctr.file_utils import ENV_VARS_TRUE_VALUES
 from doctr.io.sources import ImageSource, PageSource, PDFSource, _SourcePage, _UnreadablePage
 from doctr.models.builder import DocumentBuilder, KIEDocumentBuilder
 from doctr.models.detection._utils.pytorch import _postprocess_maps
+from doctr.models.preprocessor import PreProcessor
 from doctr.models.recognition.crnn.pytorch import CTCPostProcessor
 from doctr.models.utils import _CompiledModule
+from doctr.transforms import Resize
 from doctr.utils.multithreading import _until_stopped, chunked
 
 if sys.platform == "win32":
@@ -60,7 +65,7 @@ def _warn_workers(message: str) -> None:
     """Point to the caller for both direct PyTorch calls and stream iteration."""
     level = 2
     frame = sys._getframe(1)
-    while frame and frame.f_globals.get("__name__", "").startswith(("doctr.", "torch.")):
+    while frame and frame.f_globals.get("__name__", "").startswith(("doctr.", "torch.", "contextlib")):
         level += 1
         frame = frame.f_back
     warnings.warn(message, PageWorkerWarning, stacklevel=level)
@@ -127,7 +132,9 @@ class _ModelClient(nn.Module):
 
 
 @torch.inference_mode()
-def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> None:  # pragma: no cover
+def _work(  # pragma: no cover
+    pipe: Connection, predictor: Any, others: tuple[Connection, ...], language_seed: int | None
+) -> None:
     """Run one CPU predictor, requesting model batches from the caller."""
     # Close inherited pipes so the caller sees EOF if the coordinator or another worker dies.
     for other in others:
@@ -135,6 +142,8 @@ def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> N
     torch.set_num_threads(1)
     cv2.setNumThreads(1)
     os.environ["DOCTR_MULTIPROCESSING_DISABLE"] = "TRUE"
+    if language_seed is not None:
+        DetectorFactory.seed = language_seed
     for module in predictor.modules():
         if isinstance(module, _ModelClient):
             module.pipe = pipe
@@ -165,7 +174,9 @@ def _work(pipe: Connection, predictor: Any, others: tuple[Connection, ...]) -> N
         pipe.close()
 
 
-def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) -> None:  # pragma: no cover
+def _pool(  # pragma: no cover
+    control: Connection, pipes: tuple[Connection, ...], predictor: Any, language_seed: int | None
+) -> None:
     """Own the workers so closing the control pipe can interrupt even a blocked decoder."""
     if torch.cuda.is_initialized():
         control.send("CUDA initialized on import. Create the model inside the __main__ guard.")
@@ -180,7 +191,7 @@ def _pool(control: Connection, pipes: tuple[Connection, ...], predictor: Any) ->
     try:
         for i, pipe in enumerate(pipes):
             inherited = (control, *pipes[i + 1 :]) if can_fork else ()
-            child = ctx.Process(target=_work, args=(pipe, predictor, inherited), daemon=True)
+            child = ctx.Process(target=_work, args=(pipe, predictor, inherited, language_seed), daemon=True)
             try:
                 child.start()
             except Exception:
@@ -238,7 +249,9 @@ def _workers(predictor: Any, count: int) -> Generator[tuple[Connection, ...], No
     ctx = mp.get_context("spawn")
     control, remote = ctx.Pipe()
     parents, children = zip(*(ctx.Pipe() for _ in range(count)))
-    pool = ctx.Process(target=_pool, args=(remote, children, predictor))
+    # Spawned processes do not inherit a seed configured by the application.
+    language_seed = DetectorFactory.seed if getattr(predictor, "detect_language", False) else None
+    pool = ctx.Process(target=_pool, args=(remote, children, predictor, language_seed))
 
     def stop() -> None:
         # Another process may have inherited the caller's pipe, delaying EOF.
@@ -359,6 +372,16 @@ def _unsupported_reason(predictor: Any, kwargs: dict[str, Any], prefetch: bool) 
     return _unsupported_model(predictor)
 
 
+def _has_custom_transforms(predictor: Any) -> bool:
+    """Only copy deterministic preprocessing. Worker-local counters or random state can change predictions."""
+    supported = (PreProcessor, Resize, Normalize, v2.Normalize, nn.Sequential, nn.Identity)
+    for child in predictor.children():
+        pre = getattr(child, "pre_processor", None)
+        if isinstance(pre, PreProcessor) and any(type(transform) not in supported for transform in pre.modules()):
+            return True
+    return False
+
+
 def _unsupported_model(predictor: Any) -> str | None:
     """Check that splitting the predictor preserves model behavior."""
     # Global hooks, like hooks on individual modules, would miss calls in spawned processes.
@@ -378,6 +401,8 @@ def _unsupported_model(predictor: Any) -> str | None:
             return "a model in training mode"
         if getattr(model, "exportable", False):
             return "a model in export mode"
+    if _has_custom_transforms(predictor):
+        return "custom or random preprocessing transforms"
     if _has_custom_postprocessing(predictor):
         return "custom postprocessing or confidence aggregation"
     param = next(predictor.det_predictor.model.parameters())
@@ -432,7 +457,21 @@ def worker_count(
 def _split_predictor(predictor: Any) -> tuple[Any, dict[str, Any]]:
     """Copy the CPU pipeline with lightweight clients in place of its original models."""
     models = {k: p.model for k, p in predictor.named_children() if getattr(p, "model", None) is not None}
-    cpu = deepcopy(predictor, {id(m): _ModelClient(k, m) for k, m in models.items()})
+    memo: dict[int, Any] = {id(m): _ModelClient(k, m) for k, m in models.items()}
+    # Inference never saves or loads weights or runs backward. Keep these hooks (and any
+    # unpicklable state they capture) on the original modules, without modifying them.
+    for module in predictor.modules():
+        for hooks in (
+            module._state_dict_pre_hooks,
+            module._state_dict_hooks,
+            module._load_state_dict_pre_hooks,
+            module._load_state_dict_post_hooks,
+            module._backward_pre_hooks,
+            module._backward_hooks,
+        ):
+            if hooks:
+                memo[id(hooks)] = type(hooks)()
+    cpu = deepcopy(predictor, memo)
     # Prepare one detection batch at a time instead of retaining a full chunk of resized pages per process.
     cpu.det_predictor.chunk_size = cpu.det_predictor.pre_processor.batch_size
     # The worker extracts boxes, using the original postprocessor on the probability map.
@@ -477,21 +516,36 @@ def _decode(items: list[Any]) -> Iterator[Any]:
             yield from source._iter_indices((ref.idx for ref in run), skip_errors=True)
 
 
+@contextmanager
 def parallel_pages(
     predictor: Any, pages: Iterable[np.ndarray], size: int, workers: int, on_error: Any
+) -> Generator[Iterator[Any] | None, None, None]:
+    """Start workers before consuming input. Only setup errors can fall back to the original path."""
+    with ExitStack() as stack:
+        try:
+            cpu, models = _split_predictor(predictor)
+            pipes = stack.enter_context(_workers(cpu, workers))
+        except (pickle.PicklingError, TypeError, AttributeError) as exc:
+            _warn_workers(f"Cannot transfer the predictor to page workers ({exc}). Ignoring workers={workers}.")
+            yield None
+            return
+
+        source = pages if isinstance(pages, PageSource) else None
+        inputs = _inputs(source) if source is not None else pages
+        chunks = stack.enter_context(closing(_run_chunks(pipes, models, inputs, size)))
+        yield _ordered_pages(predictor, source, chunks, on_error)
+
+
+def _ordered_pages(
+    predictor: Any, source: PageSource | None, chunks: Iterable[tuple[int, list[Any], list[Any]]], on_error: Any
 ) -> Iterator[Any]:
-    """Predict in input order. The caller retains the original images or their lazy references."""
-    source = pages if isinstance(pages, PageSource) else None
-    cpu, models = _split_predictor(predictor)
-    inputs = _inputs(source) if source is not None else pages
-    with _workers(cpu, workers) as pipes, closing(_run_chunks(pipes, models, inputs, size)) as chunks:
-        for start, chunk, results in chunks:
-            # Local errors never cross the process boundary, preserving their cause and traceback.
-            results = predictor._restore_errors(chunk, results)
-            for page in predictor._number_pages(results, start, on_error):
-                ref = source._page_ref(page.page_idx) if source is not None else None
-                page.page = chunk[page.page_idx - start] if ref is None else ref
-                yield page
+    """Restore the caller's page references and report read errors in input order."""
+    for start, chunk, results in chunks:
+        results = predictor._restore_errors(chunk, results)
+        for page in predictor._number_pages(results, start, on_error):
+            ref = source._page_ref(page.page_idx) if source is not None else None
+            page.page = chunk[page.page_idx - start] if ref is None else ref
+            yield page
 
 
 def _run_chunks(

@@ -18,7 +18,9 @@ import numpy as np
 import pypdfium2 as pdfium
 import pytest
 import torch
+from langdetect import DetectorFactory
 from torch import nn
+from torchvision.transforms import v2
 
 from doctr import models
 from doctr.file_utils import CLASS_NAME
@@ -1489,6 +1491,9 @@ def test_parallel_pages(predictor_cls, device):
     for workers in (0, 1):
         assert predictor(images).export() == predictor(images, workers=workers).export()
         assert torch.get_num_threads() == threads
+    # Local save hooks cannot be pickled. They belong to the caller, even after worker inference.
+    saved = []
+    handle = predictor.register_state_dict_pre_hook(lambda module, *_: saved.append(module))
     post = predictor.det_predictor.model.postprocessor
     assert not predictor.det_predictor.model.exportable
     before = set(mp.active_children())
@@ -1501,6 +1506,10 @@ def test_parallel_pages(predictor_cls, device):
     assert [page.export() for page in pages] == [page.export() for page in reference]
     assert all(page.page is image for page, image in zip(pages, images, strict=True))
     assert predictor.det_predictor.model.postprocessor is post
+    assert not saved
+    predictor.state_dict()
+    assert saved == [predictor]
+    handle.remove()
     assert not predictor.det_predictor.model.exportable
     assert not set(mp.active_children()) - before
     for invalid in (-1, 1.5, True, np.int64(2)):
@@ -1848,17 +1857,21 @@ def test_parallel_model_error(device, monkeypatch):
 
 
 class _WorkerStartMethod(nn.Module):
+    detect_language = True
+
     def _predict_chunk(self, items):
-        return [SimpleNamespace(method=mp.get_start_method())]
+        return [SimpleNamespace(method=mp.get_start_method(), seed=DetectorFactory.seed)]
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not Path("/proc/self/task").is_dir(), reason="needs Linux procfs")
 def test_parallel_linux_fork(monkeypatch):
     # NumPy would normally start BLAS threads on import, preventing the pool from forking.
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "4")
+    monkeypatch.setattr(DetectorFactory, "seed", 0)
     with _parallel._workers(_WorkerStartMethod(), 2) as pipes:
         results = list(_parallel._run_chunks(pipes, {}, [0, 1], 1))
         assert [pages[0].method for _, _, pages in results] == ["fork", "fork"]
+        assert [pages[0].seed for _, _, pages in results] == [0, 0]
         assert os.environ["OPENBLAS_NUM_THREADS"] == "4"
 
 
@@ -1926,6 +1939,39 @@ def test_parallel_worker_exit():
     ):
         next(_parallel._run_chunks(pipes, {}, [0], 1))
     assert not set(mp.active_children()) - before
+
+
+def test_parallel_transfer_failure():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    images = _value_pages(5)
+    before = set(mp.active_children())
+    # A lock fails during deepcopy. A local function only fails when the coordinator starts.
+    predictor.cache = threading.Lock()
+    with pytest.warns(models.PageWorkerWarning, match="Cannot transfer") as caught:
+        assert predictor(images, workers=2).export() == predictor(images).export()
+    assert caught[0].filename == __file__
+    predictor.cache = lambda: None
+    expected = [page.export() for page in predictor.stream(images)]
+    with pytest.warns(models.PageWorkerWarning, match="Cannot transfer"):
+        assert [page.export() for page in predictor.stream(iter(images), workers=2)] == expected
+    assert not set(mp.active_children()) - before
+
+
+def test_parallel_preprocessing():
+    predictor = OCRPredictor(
+        _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
+    )
+    images = _value_pages(5)
+    pre = predictor.det_predictor.pre_processor
+    normalize = pre.normalize
+    calls = []
+    for transform in (v2.Lambda(lambda x: calls.append(len(x)) or x), v2.RandomInvert()):
+        pre.normalize = nn.Sequential(transform, normalize)
+        with pytest.warns(models.PageWorkerWarning, match="preprocessing transforms"):
+            predictor(images, workers=2)
+    assert calls == [2, 2, 1]
 
 
 def test_parallel_fallback():
