@@ -6,7 +6,6 @@ import pickle
 import sys
 import threading
 import time
-import warnings
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,6 +49,9 @@ from doctr.models.recognition.zoo import recognition_predictor
 from doctr.models.table_structure import LynxTSR, TableCenterNet
 from doctr.models.table_structure.predictor import TablePredictor
 from doctr.models.table_structure.zoo import table_predictor
+
+# A silent fallback would let worker tests compare the sequential path against itself.
+pytestmark = pytest.mark.filterwarnings("error::doctr.models.PageWorkerWarning")
 
 
 # Create a dummy callback
@@ -1532,16 +1534,14 @@ def test_parallel_worker_warning():
         predictor(source, workers=2)
     assert len(caught) == 1 and caught[0].filename == __file__
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", models.PageWorkerWarning)
-        assert not predictor([], workers=3).pages
-        for workers in (0, 1):
-            assert predictor(images[:2], workers=workers).export() == predictor(images[:2]).export()
+    assert not predictor([], workers=3).pages
+    for workers in (0, 1):
+        assert predictor(images[:2], workers=workers).export() == predictor(images[:2]).export()
 
-        # A caller can catch the warning before any workers start, even with a per-call chunk size.
-        stream = predictor.stream(images, page_chunk_size=4, workers=3)
-        with pytest.raises(models.PageWorkerWarning, match="one chunk"):
-            next(stream)
+    # A caller can catch the warning before any workers start, even with a per-call chunk size.
+    stream = predictor.stream(images, page_chunk_size=4, workers=3)
+    with pytest.raises(models.PageWorkerWarning, match="one chunk"):
+        next(stream)
 
     # Passing more pages would not help if the configuration itself disables workers.
     with pytest.warns(models.PageWorkerWarning, match="prefetch_pages=False") as caught:
@@ -1683,9 +1683,7 @@ def test_parallel_recognition(device, arch):
     predictor.to(device)
     images = _value_pages(5)
     reference = [page.export() for page in predictor.stream(images)]
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", models.PageWorkerWarning)
-        result = predictor(images, workers=2)
+    result = predictor(images, workers=2)
     assert [page.export() for page in result.pages] == reference
 
 
@@ -1788,9 +1786,7 @@ def test_parallel_bfloat16(predictor_cls):
     predictor = predictor_cls(det, _standalone_predictor("recognition"), page_chunk_size=2).cuda().bfloat16()
     images = _value_pages(5)
     reference = [page.export() for page in predictor.stream(images)]
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", models.PageWorkerWarning)
-        assert [page.export() for page in predictor.stream(images, workers=2)] == reference
+    assert [page.export() for page in predictor.stream(images, workers=2)] == reference
 
 
 def test_parallel_unsupported_configuration(monkeypatch):
@@ -1799,37 +1795,35 @@ def test_parallel_unsupported_configuration(monkeypatch):
     )
     images = _value_pages(3)
     # Raising on the warning must prevent inference and worker startup.
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", models.PageWorkerWarning)
-        with pytest.raises(ValueError, match="chunk size"):
-            next(predictor.stream(images, workers=2, page_chunk_size=0))
-        with pytest.raises(models.PageWorkerWarning, match="extra model arguments"):
-            predictor(images, workers=2, custom=True)
-        with monkeypatch.context() as patch:
-            patch.setattr(predictor, "straighten_pages", True)
-            with pytest.raises(models.PageWorkerWarning, match="straightening"):
-                predictor(images, workers=2)
-        with monkeypatch.context() as patch:
-            patch.setattr(mp, "current_process", lambda: SimpleNamespace(daemon=True))
-            with pytest.raises(models.PageWorkerWarning, match="daemonic"):
-                predictor(images, workers=2)
-        with monkeypatch.context() as patch:
-            patch.setattr(sys.modules["__main__"], "__file__", "<stdin>", raising=False)
-            with pytest.raises(models.PageWorkerWarning, match="interactive"):
-                predictor(images, workers=2)
-        with torch.autocast("cpu"), pytest.raises(models.PageWorkerWarning, match="mixed precision"):
+    with pytest.raises(ValueError, match="chunk size"):
+        next(predictor.stream(images, workers=2, page_chunk_size=0))
+    with pytest.raises(models.PageWorkerWarning, match="extra model arguments"):
+        predictor(images, workers=2, custom=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(predictor, "straighten_pages", True)
+        with pytest.raises(models.PageWorkerWarning, match="straightening"):
             predictor(images, workers=2)
-        det = predictor.det_predictor.model
-        det.half()
-        with pytest.raises(models.PageWorkerWarning, match="detector precision"):
+    with monkeypatch.context() as patch:
+        patch.setattr(mp, "current_process", lambda: SimpleNamespace(daemon=True))
+        with pytest.raises(models.PageWorkerWarning, match="daemonic"):
             predictor(images, workers=2)
-        det.float().exportable = True
-        with pytest.raises(models.PageWorkerWarning, match="export mode"):
+    with monkeypatch.context() as patch:
+        patch.setattr(sys.modules["__main__"], "__file__", "<stdin>", raising=False)
+        with pytest.raises(models.PageWorkerWarning, match="interactive"):
             predictor(images, workers=2)
-        det.exportable = False
-        det.feat_extractor.train()
-        with pytest.raises(models.PageWorkerWarning, match="training mode"):
-            predictor(images, workers=2)
+    with torch.autocast("cpu"), pytest.raises(models.PageWorkerWarning, match="mixed precision"):
+        predictor(images, workers=2)
+    det = predictor.det_predictor.model
+    det.half()
+    with pytest.raises(models.PageWorkerWarning, match="detector precision"):
+        predictor(images, workers=2)
+    det.float().exportable = True
+    with pytest.raises(models.PageWorkerWarning, match="export mode"):
+        predictor(images, workers=2)
+    det.exportable = False
+    det.feat_extractor.train()
+    with pytest.raises(models.PageWorkerWarning, match="training mode"):
+        predictor(images, workers=2)
 
 
 @_parallel_devices
@@ -1941,7 +1935,7 @@ def test_parallel_worker_exit():
     assert not set(mp.active_children()) - before
 
 
-def test_parallel_transfer_failure():
+def test_parallel_transfer_failure(monkeypatch):
     predictor = OCRPredictor(
         _standalone_predictor("detection"), _standalone_predictor("recognition"), page_chunk_size=2
     )
@@ -1954,9 +1948,16 @@ def test_parallel_transfer_failure():
     assert caught[0].filename == __file__
     predictor.cache = lambda: None
     expected = [page.export() for page in predictor.stream(images)]
-    with pytest.warns(models.PageWorkerWarning, match="Cannot transfer"):
+    with pytest.warns(models.PageWorkerWarning, match="Cannot transfer") as caught:
         assert [page.export() for page in predictor.stream(iter(images), workers=2)] == expected
+    assert caught[0].filename == __file__
     assert not set(mp.active_children()) - before
+
+    # A programming error outside of copying or pickling must not turn into a sequential run.
+    del predictor.cache
+    monkeypatch.setattr(_parallel, "_ModelClient", Mock(side_effect=TypeError("invalid model")))
+    with pytest.raises(TypeError, match="invalid model"):
+        predictor(images, workers=2)
 
 
 def test_parallel_preprocessing():

@@ -244,6 +244,15 @@ def _wait_for_pool(control: Connection) -> None:
 
 
 @contextmanager
+def _transfer_errors() -> Generator[None, None, None]:
+    """Normalize errors raised when copying the predictor or pickling it for spawn."""
+    try:
+        yield
+    except (TypeError, AttributeError) as exc:
+        raise pickle.PicklingError(str(exc)) from exc
+
+
+@contextmanager
 def _workers(predictor: Any, count: int) -> Generator[tuple[Connection, ...], None, None]:
     """Start an isolated pool and release it on completion, failure or early close."""
     ctx = mp.get_context("spawn")
@@ -261,7 +270,8 @@ def _workers(predictor: Any, count: int) -> Generator[tuple[Connection, ...], No
 
     try:
         try:
-            with _single_threaded_env() if sys.platform == "linux" else nullcontext():
+            limits = _single_threaded_env() if sys.platform == "linux" else nullcontext()
+            with limits, _transfer_errors():
                 pool.start()
         finally:
             remote.close()
@@ -471,7 +481,8 @@ def _split_predictor(predictor: Any) -> tuple[Any, dict[str, Any]]:
         ):
             if hooks:
                 memo[id(hooks)] = type(hooks)()
-    cpu = deepcopy(predictor, memo)
+    with _transfer_errors():
+        cpu = deepcopy(predictor, memo)
     # Prepare one detection batch at a time instead of retaining a full chunk of resized pages per process.
     cpu.det_predictor.chunk_size = cpu.det_predictor.pre_processor.batch_size
     # The worker extracts boxes, using the original postprocessor on the probability map.
@@ -525,7 +536,7 @@ def parallel_pages(
         try:
             cpu, models = _split_predictor(predictor)
             pipes = stack.enter_context(_workers(cpu, workers))
-        except (pickle.PicklingError, TypeError, AttributeError) as exc:
+        except pickle.PicklingError as exc:
             _warn_workers(f"Cannot transfer the predictor to page workers ({exc}). Ignoring workers={workers}.")
             yield None
             return
