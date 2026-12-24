@@ -408,7 +408,7 @@ def main(args):
             # faint enough to keep the color labels
             T.RandomColorCast(max_gain=0.04, p=0.3),
             T.Resize(input_size, preserve_aspect_ratio=True, symmetric_pad=True),
-            T.RandomApply(T.GaussianNoise(mean=0.0, std=0.04), 0.1),
+            T.RandomApply(T.GaussianNoise(mean=0.0, std=0.023), 0.1),
             T.RandomApply(T.GaussianBlur(sigma=(0.3, 0.9)), 0.15),
             T.ImageTorchvisionTransform(ColorJitter(brightness=0.15, contrast=0.15)),
         ]),

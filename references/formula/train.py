@@ -411,7 +411,7 @@ def main(args):
             T.Resize(args.input_size, preserve_aspect_ratio=True),
             # Augmentations
             T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
-            T.RandomApply(T.GaussianNoise(mean=0, std=0.05), 0.1),
+            T.RandomApply(T.GaussianNoise(mean=0, std=0.029), 0.1),
             T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.0)), 0.2),
             T.ImageTorchvisionTransform(RandomPerspective(distortion_scale=0.1, p=0.2)),
         ]),

@@ -300,7 +300,7 @@ def main(args):
             T.ImageTorchvisionTransform(RandomGrayscale(p=0.1)),
             T.ImageTorchvisionTransform(RandomPhotometricDistort(p=0.1)),
             T.RandomApply(T.RandomShadow(), p=0.4),
-            T.RandomApply(T.GaussianNoise(mean=0, std=0.1), 0.1),
+            T.RandomApply(T.GaussianNoise(mean=0, std=0.058), 0.1),
             T.RandomApply(T.GaussianBlur(sigma=(0.5, 1.5)), 0.3),
             T.ImageTorchvisionTransform(RandomPerspective(distortion_scale=0.2, p=0.3)),
             T.ImageTorchvisionTransform(RandomRotation(15, interpolation=InterpolationMode.BILINEAR)),
