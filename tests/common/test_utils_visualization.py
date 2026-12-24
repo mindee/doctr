@@ -76,6 +76,9 @@ def test_visualize_page_tables_and_formulas():
         " (confidence: 90.00%)",
         words[1],
     ]
+    # Every element can be hovered in an interactive plot
+    fig = visualization.visualize_page(page, image, words_only=False)
+    assert len(fig.axes[0].patches) == 4
     # Dollar signs are not read as math
     cells[0]["value"] = "$5_{ to $6"
     fig = visualization.visualize_page(page, image, interactive=False)
