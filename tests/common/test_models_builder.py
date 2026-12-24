@@ -790,6 +790,11 @@ def test_documentbuilder_paragraph_gap(keep):
     assert page.render() == default.render()
 
 
+def test_kie_documentbuilder_rejects_paragraph_gap():
+    with pytest.raises(ValueError, match="only supported for OCR"):
+        builder.KIEDocumentBuilder(paragraph_gap=1.5)
+
+
 def test_documentbuilder_keep_reading_order():
     # Two columns of 3 lines each: a naive top-down sort interleaves the columns
     words = ["L0", "L1", "L2", "R0", "R1", "R2"]

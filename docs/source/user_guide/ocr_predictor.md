@@ -87,6 +87,7 @@ See [](layout_and_tables.md).
 | `resolve_blocks`     | `False` | Group lines into blocks (by default, all the lines of a page form a single block)       |
 | `paragraph_break`    | `0.035` | Minimum horizontal gap, relative to the page width, that splits two words into different lines |
 | `keep_reading_order` | `False` | Sort the blocks of every page in reading order                                          |
+| `paragraph_gap`      | `0.8`   | Maximum vertical gap between stacked lines in reading-order exports. Only affects `page.blocks` when `keep_reading_order=True` |
 :::
 
 :::{tab-item} Performance

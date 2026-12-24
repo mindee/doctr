@@ -27,6 +27,7 @@ from doctr.io.elements import (
     Word,
 )
 from doctr.models.table_structure.grid import assemble_page_table
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.utils.geometry import (
     estimate_page_angle,
     resolve_enclosing_bbox,
@@ -68,7 +69,7 @@ class DocumentBuilder(NestedObject):
         paragraph_break: float = 0.035,
         export_as_straight_boxes: bool = False,
         keep_reading_order: bool = False,
-        paragraph_gap: float = 0.8,
+        paragraph_gap: float = DEFAULT_PARAGRAPH_GAP,
     ) -> None:
         self.resolve_lines = resolve_lines
         self.resolve_blocks = resolve_blocks
@@ -832,6 +833,11 @@ class KIEDocumentBuilder(DocumentBuilder):
             When a layout is available it is always preferred: the text blocks and the page furniture
             (headers, footers, ...) are taken from the layout regions.
     """
+
+    def __init__(self, *args: Any, paragraph_gap: float = DEFAULT_PARAGRAPH_GAP, **kwargs: Any) -> None:
+        if paragraph_gap != DEFAULT_PARAGRAPH_GAP:
+            raise ValueError("paragraph_gap is only supported for OCR documents, not KIE documents")
+        super().__init__(*args, paragraph_gap=paragraph_gap, **kwargs)
 
     def __call__(  # ty: ignore[incompatible-method-override]
         self,
