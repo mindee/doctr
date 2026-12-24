@@ -102,7 +102,8 @@ class SVHN(VisionDataset):
                 coords: np.ndarray = np.array(
                     [box_dict["left"], box_dict["top"], box_dict["width"], box_dict["height"]], dtype=np_dtype
                 ).transpose()
-                label_targets = list(map(str, box_dict["label"]))
+                # The classes go from 1 to 10, where 10 is the digit 0
+                label_targets = [str(label % 10) for label in box_dict["label"]]
 
                 if use_polygons:
                     # (x, y) coordinates of top left, top right, bottom right, bottom left corners
