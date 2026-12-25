@@ -835,6 +835,13 @@ class KIEDocumentBuilder(DocumentBuilder):
     """
 
     def __init__(self, *args: Any, paragraph_gap: float = DEFAULT_PARAGRAPH_GAP, **kwargs: Any) -> None:
+        # ``paragraph_gap`` was added as the sixth positional argument of the parent builder. Keep KIE from
+        # accepting a non-default value through that legacy positional form as well as through the keyword form.
+        if len(args) == 6:
+            if paragraph_gap != DEFAULT_PARAGRAPH_GAP:
+                raise ValueError("paragraph_gap was specified both positionally and by keyword")
+            paragraph_gap = args[-1]
+            args = args[:-1]
         if paragraph_gap != DEFAULT_PARAGRAPH_GAP:
             raise ValueError("paragraph_gap is only supported for OCR documents, not KIE documents")
         super().__init__(*args, paragraph_gap=paragraph_gap, **kwargs)

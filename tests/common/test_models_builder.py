@@ -793,6 +793,10 @@ def test_documentbuilder_paragraph_gap(keep):
 def test_kie_documentbuilder_rejects_paragraph_gap():
     with pytest.raises(ValueError, match="only supported for OCR"):
         builder.KIEDocumentBuilder(paragraph_gap=1.5)
+    with pytest.raises(ValueError, match="only supported for OCR"):
+        builder.KIEDocumentBuilder(True, False, 0.035, False, False, 1.5)
+    with pytest.raises(ValueError, match="specified both positionally and by keyword"):
+        builder.KIEDocumentBuilder(True, False, 0.035, False, False, 0.8, paragraph_gap=1.5)
 
 
 def test_documentbuilder_keep_reading_order():

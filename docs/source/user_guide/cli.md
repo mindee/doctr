@@ -112,7 +112,7 @@ Run `doctr-cli --help` for the full list with default values.
 | `--resolve_blocks`                        | off     | Group lines into blocks                             |
 | `--paragraph_break`                       | `0.035` | Relative space that splits a line                   |
 | `--keep_reading_order`                    | off     | Sort the content of each page in reading order      |
-| `--paragraph_gap`                         | `0.8`   | Maximum vertical gap between stacked lines in reading order |
+| `--paragraph_gap`                         | `0.8`   | Maximum vertical gap between stacked lines in reading-order exports such as `render()` and Markdown |
 
 ### Output
 
