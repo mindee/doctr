@@ -11,6 +11,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.utils.geometry import estimate_page_angle, order_points
 from doctr.utils.repr import NestedObject
 
@@ -958,7 +959,7 @@ def resolve_reading_segments(
     x_overlap_threshold: float = 0.2,
     y_overlap_threshold: float = 0.5,
     caption_max_distance: float = 0.1,
-    paragraph_gap: float = 0.8,
+    paragraph_gap: float = DEFAULT_PARAGRAPH_GAP,
     page_shape: tuple[int, int] | None = None,
     angle_geoms: Sequence[Any] | np.ndarray | None = None,
     column_voters: Sequence[bool] | None = None,

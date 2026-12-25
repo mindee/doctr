@@ -27,6 +27,7 @@ from doctr.io.elements import (
     Word,
 )
 from doctr.models.table_structure.grid import assemble_page_table
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.utils.geometry import (
     estimate_page_angle,
     resolve_enclosing_bbox,
@@ -56,6 +57,9 @@ class DocumentBuilder(NestedObject):
             :mod:`doctr.models.reading_order`). The reading direction is inferred from the recognized text.
             When a layout is available it is always preferred: the text blocks and the page furniture
             (headers, footers, ...) are taken from the layout regions.
+        paragraph_gap: maximum vertical gap between stacked lines in reading order, as a multiple of
+            the median element height. Applies to reading-order exports and, with `keep_reading_order=True`,
+            stored blocks. To reuse a custom gap after `from_dict`, set `page.paragraph_gap` again.
     """
 
     def __init__(
@@ -65,12 +69,14 @@ class DocumentBuilder(NestedObject):
         paragraph_break: float = 0.035,
         export_as_straight_boxes: bool = False,
         keep_reading_order: bool = False,
+        paragraph_gap: float = DEFAULT_PARAGRAPH_GAP,
     ) -> None:
         self.resolve_lines = resolve_lines
         self.resolve_blocks = resolve_blocks
         self.paragraph_break = paragraph_break
         self.export_as_straight_boxes = export_as_straight_boxes
         self.keep_reading_order = keep_reading_order
+        self.paragraph_gap = paragraph_gap
 
     @staticmethod
     def _sort_boxes(boxes: np.ndarray, shape: tuple[int, int] | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -801,6 +807,7 @@ class DocumentBuilder(NestedObject):
                 page_tables,
                 self._build_formulas(page_formulas, straight),
             )
+            _page.paragraph_gap = self.paragraph_gap
             if self.keep_reading_order:
                 self._apply_reading_order(_page)
 
@@ -823,6 +830,18 @@ class KIEDocumentBuilder(DocumentBuilder):
             When a layout is available it is always preferred: the text blocks and the page furniture
             (headers, footers, ...) are taken from the layout regions.
     """
+
+    def __init__(self, *args: Any, paragraph_gap: float = DEFAULT_PARAGRAPH_GAP, **kwargs: Any) -> None:
+        # ``paragraph_gap`` was added as the sixth positional argument of the parent builder. Keep KIE from
+        # accepting a non-default value through that legacy positional form as well as through the keyword form.
+        if len(args) == 6:
+            if paragraph_gap != DEFAULT_PARAGRAPH_GAP:
+                raise ValueError("paragraph_gap was specified both positionally and by keyword")
+            paragraph_gap = args[-1]
+            args = args[:-1]
+        if paragraph_gap != DEFAULT_PARAGRAPH_GAP:
+            raise ValueError("paragraph_gap is only supported for OCR documents, not KIE documents")
+        super().__init__(*args, paragraph_gap=paragraph_gap, **kwargs)
 
     def __call__(  # ty: ignore[incompatible-method-override]
         self,

@@ -461,6 +461,8 @@ def test_build_predictor_forwards_every_option(recorded_predictor):
         "--paragraph_break",
         "0.1",
         "--keep_reading_order",
+        "--paragraph_gap",
+        "1.5",
     )
     model = cli._build_predictor(args)
 
@@ -494,6 +496,7 @@ def test_build_predictor_forwards_every_option(recorded_predictor):
         "resolve_blocks": True,
         "paragraph_break": 0.1,
         "keep_reading_order": True,
+        "paragraph_gap": 1.5,
     }
     assert (model.assume_straight_pages, model.straighten_pages, model.preserve_original_coords) == (False, True, True)
     assert (model.preserve_aspect_ratio, model.symmetric_pad) == (False, False)
@@ -508,6 +511,7 @@ def test_build_predictor_forwards_every_option(recorded_predictor):
     builder = model.doc_builder
     assert (builder.resolve_lines, builder.resolve_blocks, builder.paragraph_break) == (False, True, 0.1)
     assert (builder.export_as_straight_boxes, builder.keep_reading_order) == (True, True)
+    assert builder.paragraph_gap == 1.5
 
 
 def test_build_predictor_ignore_regions_enables_layout(recorded_predictor):

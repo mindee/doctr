@@ -153,12 +153,13 @@ def _join_caption_lines(lines: list[str]) -> str:
 def _reading_order_signature(page: "Page", direction: str) -> tuple[Any, ...]:
     """Return a cheap fingerprint of a page, used to invalidate the reading-order cache
 
-    It covers the direction and the identity of the blocks (with their line count), tables, formulas and layout
-    regions.
+    It covers the direction, paragraph gap and identity of the blocks (with their line count), tables, formulas
+    and layout regions.
     In-place edits of the words of a line are not detected: drop `_reading_order_cache` after such edits.
     """
     return (
         direction,
+        page.paragraph_gap,
         tuple((id(block), len(block.lines)) for block in page.blocks),
         tuple(id(table) for table in getattr(page, "tables", ()) or ()),
         tuple(id(formula) for formula in getattr(page, "formulas", ()) or ()),
@@ -224,6 +225,7 @@ def page_reading_order(
             elt_geoms,
             direction=direction,
             labels=[_order_label(elt, label) for elt, label in zip(elements, elt_labels)],
+            paragraph_gap=page.paragraph_gap,
             page_shape=page.dimensions,
             column_voters=_column_voters(elements, elt_geoms, elt_regions, region_geoms, region_labels),
             region_groups=_merge_overlapping_regions(elt_regions, region_geoms, region_labels),

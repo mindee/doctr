@@ -19,6 +19,7 @@ from doctr.io.figures import IMAGE_FORMATS, IMAGE_MODES, FigureEncoder
 from doctr.io.sources import _is_pdf
 from doctr.models import ocr_predictor
 from doctr.models._utils import _CONFIDENCE_AGGREGATIONS
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.version import __version__
 
 logger = logging.getLogger(__name__)
@@ -285,6 +286,7 @@ def _build_predictor(args: argparse.Namespace) -> Any:
         "resolve_blocks": args.resolve_blocks,
         "paragraph_break": args.paragraph_break,
         "keep_reading_order": args.keep_reading_order,
+        "paragraph_gap": args.paragraph_gap,
     }
 
     model = ocr_predictor(detect_tables=args.detect_tables, detect_formulas=args.detect_formulas, **kwargs)
@@ -607,6 +609,12 @@ def _parse_args(argv=None):
     )
     parser.add_argument(
         "--keep_reading_order", action="store_true", help="arrange the content of every page in reading order"
+    )
+    parser.add_argument(
+        "--paragraph_gap",
+        type=float,
+        default=DEFAULT_PARAGRAPH_GAP,
+        help="maximum vertical gap between stacked lines in reading order",
     )
 
     # output options

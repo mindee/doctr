@@ -12,6 +12,7 @@ import numpy as np
 from doctr.file_utils import requires_package
 from doctr.io.exporters import DocumentExportsMixin, KIEPageExportsMixin, PageExportsMixin, to_json_safe
 from doctr.utils.common_types import BoundingBox, Polygon4P
+from doctr.utils.constants import DEFAULT_PARAGRAPH_GAP
 from doctr.utils.geometry import resolve_enclosing_bbox, resolve_enclosing_rbbox
 from doctr.utils.reconstitution import synthesize_kie_page, synthesize_page
 from doctr.utils.repr import NestedObject
@@ -563,6 +564,8 @@ class Page(PageExportsMixin, Element):
 
     _exported_keys: list[str] = ["page_idx", "dimensions", "orientation", "language"]
     _children_names: list[str] = ["blocks", "layout", "tables", "formulas"]
+    # Reading-order preference, not part of the serialized page content.
+    paragraph_gap: float = DEFAULT_PARAGRAPH_GAP
     blocks: list[Block] = []
     layout: list[LayoutElement] = []
     tables: list[Table] = []
