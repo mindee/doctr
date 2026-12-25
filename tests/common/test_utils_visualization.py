@@ -50,6 +50,41 @@ def test_visualize_json_exports():
         visualization.create_obj_patch([[0.1, 0.1], [0.2]], (100, 100))
 
 
+def test_visualize_page_tables_and_formulas():
+    # The text of the tables and formulas is not part of the blocks
+    image = np.ones((100, 200, 3))
+    cells = [
+        {"value": value, "confidence": 0.9, "geometry": ((x, 0.1), (x + 0.4, 0.3))}
+        for x, value in ((0.1, "Total"), (0.5, ""))
+    ]
+    page = {
+        "dimensions": (100, 200),
+        "blocks": [],
+        "tables": [{"geometry": ((0.1, 0.1), (0.9, 0.3)), "cells": cells}],
+        "formulas": [{"value": "a ^ { 2 }", "confidence": 0.8, "geometry": ((0.3, 0.5), (0.7, 0.7))}],
+    }
+    words = ["Total (confidence: 90.00%)", "a ^ { 2 } (confidence: 80.00%)"]
+
+    fig = visualization.visualize_page(page, image, interactive=False)
+    assert [patch.get_label() for patch in fig.axes[0].patches] == words
+    assert [text.get_text() for text in fig.axes[0].texts] == ["Total", "a ^ { 2 }"]
+    # The table and its empty cell are only outlined with the other elements
+    fig = visualization.visualize_page(page, image, words_only=False, interactive=False, add_labels=False)
+    assert [patch.get_label() for patch in fig.axes[0].patches] == [
+        "table",
+        words[0],
+        " (confidence: 90.00%)",
+        words[1],
+    ]
+    # Every element can be hovered in an interactive plot
+    fig = visualization.visualize_page(page, image, words_only=False)
+    assert len(fig.axes[0].patches) == 4
+    # Dollar signs are not read as math
+    cells[0]["value"] = "$5_{ to $6"
+    fig = visualization.visualize_page(page, image, interactive=False)
+    fig.canvas.draw()
+
+
 def test_polygon_patch_keeps_geometry():
     geometry = np.array([[0.1, 0.1], [0.4, 0.1], [0.4, 0.2], [0.1, 0.2]])
     patch = visualization.create_obj_patch(geometry, (100, 200))
