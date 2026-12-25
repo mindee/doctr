@@ -167,7 +167,7 @@ def visualize_page(
     add_labels: bool = True,
     **kwargs: Any,
 ) -> Figure:
-    """Visualize a full page with predicted blocks, lines, words, tables and formulas
+    """Visualize a full page with predicted blocks, lines and words
 
     >>> import numpy as np
     >>> import matplotlib.pyplot as plt
