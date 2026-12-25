@@ -641,6 +641,8 @@ def extract_rcrops(
 
     src_img = img
 
+    # The boxes are made of pixel edges, but cv2 warps between pixel centers: hence the shift by half a pixel below
+
     # Handle only horizontal oriented boxes
     if assume_horizontal:
         crops = []
@@ -686,17 +688,17 @@ def extract_rcrops(
                 [
                     [0, 0],  # top-left
                     # bottom-left
-                    [0, rect_height - 1],
+                    [0, rect_height],
                     # top-right
-                    [rect_width - 1, 0],
+                    [rect_width, 0],
                     # bottom-right
-                    [rect_width - 1, rect_height - 1],
+                    [rect_width, rect_height],
                 ],
                 dtype=dtype,
             )
 
             # Get the perspective transform matrix using the box points
-            affine_mat = cv2.getPerspectiveTransform(box_points, dst_pts)
+            affine_mat = cv2.getPerspectiveTransform(box_points - 0.5, dst_pts - 0.5)
 
             # Perform the perspective warp to get the rectified crop
             crop = cv2.warpPerspective(
@@ -716,14 +718,14 @@ def extract_rcrops(
         d2 = np.linalg.norm(src_pts[:, 1] - src_pts[:, 2], axis=-1)
         # (N, 3, 2)
         dst_pts = np.zeros((_boxes.shape[0], 3, 2), dtype=dtype)
-        dst_pts[:, 1, 0] = dst_pts[:, 2, 0] = d1 - 1
-        dst_pts[:, 2, 1] = d2 - 1
+        dst_pts[:, 1, 0] = dst_pts[:, 2, 0] = d1
+        dst_pts[:, 2, 1] = d2
         # Use a warp transformation to extract the crop
         crops = [
             cv2.warpAffine(
                 src_img,
                 # Transformation matrix
-                cv2.getAffineTransform(src_pts[idx], dst_pts[idx]),
+                cv2.getAffineTransform(src_pts[idx] - 0.5, dst_pts[idx] - 0.5),
                 (int(d1[idx]), int(d2[idx])),
             )
             if int(d1[idx]) > 0 and int(d2[idx]) > 0

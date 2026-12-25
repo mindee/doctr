@@ -377,6 +377,23 @@ def test_extract_rcrops_unsigned_horizontal():
 
 
 @pytest.mark.parametrize("assume_horizontal", [True, False])
+@pytest.mark.parametrize("dtype", [np.int64, np.float32])
+def test_extract_rcrops_exact(assume_horizontal, dtype):
+    height, width = 64, 128
+    img = np.random.default_rng(0).integers(0, 256, (height, width, 3), dtype=np.uint8)
+    # A box without rotation holds the same pixels as the straight one
+    poly = np.array([[[16, 8], [80, 8], [80, 40], [16, 40]]], dtype=dtype)
+    if dtype == np.float32:
+        poly /= np.array([width, height], dtype=dtype)
+    crop = geometry.extract_rcrops(img, poly, assume_horizontal=assume_horizontal)[0]
+    np.testing.assert_array_equal(crop, img[8:40, 16:80])
+    # Starting from another corner only turns the crop
+    if not assume_horizontal:
+        crop = geometry.extract_rcrops(img, np.roll(poly, 2, axis=1))[0]
+        np.testing.assert_array_equal(crop, img[8:40, 16:80][::-1, ::-1])
+
+
+@pytest.mark.parametrize("assume_horizontal", [True, False])
 def test_extract_rcrops(mock_pdf, assume_horizontal):
     doc_img = DocumentFile.from_pdf(mock_pdf)[0]
     num_crops = 2
