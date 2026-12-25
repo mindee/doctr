@@ -55,15 +55,19 @@ class DBPostProcessor(DetectionPostProcessor):
             a box in absolute coordinates (xmin, ymin, xmax, ymax) or (4, 2) array (quadrangle)
         """
         if not self.assume_straight_pages:
-            # Compute the rectangle polygon enclosing the raw polygon
-            rect = cv2.minAreaRect(points)
-            points = cv2.boxPoints(rect)
+            # Compute the rectangle enclosing the raw polygon
+            (cx, cy), (w, h), angle = cv2.minAreaRect(points)
+            if w == 0 or h == 0:
+                return None
             # Add 1 pixel to correct cv2 approx
-            area = (rect[1][0] + 1) * (1 + rect[1][1])
-            length = 2 * (rect[1][0] + rect[1][1]) + 2
-        else:
-            area = cv2.contourArea(points)
-            length = cv2.arcLength(points, closed=True)
+            distance = (w + 1) * (h + 1) * self.unclip_ratio / (2 * (w + h) + 2)
+            # An expanded rectangle is known without pyclipper, which truncates its points to integers.
+            # The contour runs through the centers of the pixels, half a pixel after their top left corner.
+            rect = ((cx + 0.5, cy + 0.5), (w + 2 * distance, h + 2 * distance), angle)
+            return order_points(cv2.boxPoints(rect))
+
+        area = cv2.contourArea(points)
+        length = cv2.arcLength(points, closed=True)
         distance = area * self.unclip_ratio / length  # compute distance to expand polygon
         offset = pyclipper.PyclipperOffset()
         offset.AddPath(points, pyclipper.JT_ROUND, pyclipper.ET_CLOSEDPOLYGON)
@@ -81,11 +85,7 @@ class DBPostProcessor(DetectionPostProcessor):
         expanded_points: np.ndarray = np.asarray(_points)  # expand polygon
         if len(expanded_points) < 1:
             return None
-        return (
-            cv2.boundingRect(expanded_points)
-            if self.assume_straight_pages
-            else order_points(cv2.boxPoints(cv2.minAreaRect(expanded_points)))
-        )
+        return cv2.boundingRect(expanded_points)
 
     def bitmap_to_boxes(
         self,

@@ -100,6 +100,28 @@ def test_rotated_box_preserves_contour(processor):
     assert boxes[0, 4, 1] == 1
 
 
+@pytest.mark.parametrize("processor", [DBPostProcessor, FASTPostProcessor, LinkNetPostProcessor])
+@pytest.mark.parametrize("slanted", [False, True])
+def test_rotated_box_is_centered(processor, slanted):
+    height, width = 64, 96
+    bitmap = np.zeros((height, width), dtype=np.uint8)
+    for row in range(20, 33):
+        # Same number of pixels on both sides of the center of the component
+        start = 30 + (row - 20 if slanted else 0)
+        bitmap[row, start : start + 25] = 1
+    postprocessor = processor(assume_straight_pages=False)
+    boxes = postprocessor.bitmap_to_boxes(bitmap.astype(np.float32), bitmap)
+    assert boxes.shape == (1, 5, 2)
+    # Pixel i covers [i, i + 1]
+    center = [(30 + 55 + (12 if slanted else 0)) / 2, (20 + 33) / 2]
+    np.testing.assert_allclose(boxes[0, :4].mean(axis=0) * [width, height], center, atol=1e-2)
+
+    # Turning the map by 180 degrees turns the box by 180 degrees
+    turned = bitmap[::-1, ::-1].copy()
+    turned_boxes = postprocessor.bitmap_to_boxes(turned.astype(np.float32), turned)
+    np.testing.assert_allclose(turned_boxes[0, :4], 1 - boxes[0, [2, 3, 0, 1]], atol=1e-4)
+
+
 def test_db_straight_box_score_threshold():
     bitmap = np.zeros((8, 8), dtype=np.uint8)
     bitmap[1:4, 1:4] = 1
