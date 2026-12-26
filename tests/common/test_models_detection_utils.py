@@ -1,7 +1,10 @@
 import numpy as np
 import pytest
+import torch
 
 from doctr.models.detection._utils import _remove_padding
+from doctr.transforms import Resize
+from doctr.utils import Sample
 
 
 def _attach_score(loc_pred: np.ndarray, score: float = 0.8) -> np.ndarray:
@@ -66,9 +69,26 @@ def test_remove_padding(pages, preserve_aspect_ratio, symmetric_pad, assume_stra
         loc_preds = [{k: _attach_score(v) for k, v in d.items()} for d in loc_preds]
         expected = [{k: _attach_score(v) for k, v in d.items()} for d in expected]
 
-    result = _remove_padding(pages, loc_preds, preserve_aspect_ratio, symmetric_pad, assume_straight_pages)
+    resize = Resize((64, 64), preserve_aspect_ratio=preserve_aspect_ratio, symmetric_pad=symmetric_pad)
+    result = _remove_padding(pages, loc_preds, resize)
     for res, exp in zip(result, expected):
         assert np.allclose(res["words"], exp["words"])
+
+
+@pytest.mark.parametrize("size", [(64, 64), (64, 128), (128, 64)])
+@pytest.mark.parametrize("symmetric_pad", [True, False])
+@pytest.mark.parametrize("pad", [True, False])
+def test_remove_padding_inverts_resize(size, symmetric_pad, pad):
+    # On a 64 x 64 canvas a 40 x 100 page takes up 25 rows, leaving 39 rows of padding.
+    pages = [np.zeros(shape, dtype=np.uint8) for shape in [(40, 100), (100, 40), (64, 128)]]
+    resize = Resize(size, preserve_aspect_ratio=True, symmetric_pad=symmetric_pad, pad=pad)
+    boxes = np.array([[0.125, 0.25, 0.75, 0.875]], dtype=np.float32)
+    preds = []
+    for page in pages:
+        sample = resize(Sample(image=torch.from_numpy(page)[None], target=boxes))
+        preds.append({"words": _attach_score(sample.target)})
+    for pred in _remove_padding(pages, preds, resize):
+        np.testing.assert_allclose(pred["words"], _attach_score(boxes), atol=1e-6)
 
 
 def test_remove_padding_does_not_mutate_input():
@@ -78,13 +98,10 @@ def test_remove_padding_does_not_mutate_input():
     model_frame = polygons.copy()
     loc_preds = [{"words": polygons}]
 
-    first = _remove_padding(
-        pages, loc_preds, preserve_aspect_ratio=True, symmetric_pad=True, assume_straight_pages=False
-    )
+    resize = Resize((64, 64), preserve_aspect_ratio=True, symmetric_pad=True)
+    first = _remove_padding(pages, loc_preds, resize)
     # the caller's arrays are left untouched
     assert np.array_equal(loc_preds[0]["words"], model_frame)
     # and a second call over the same input yields the same result (idempotent)
-    second = _remove_padding(
-        pages, loc_preds, preserve_aspect_ratio=True, symmetric_pad=True, assume_straight_pages=False
-    )
+    second = _remove_padding(pages, loc_preds, resize)
     assert np.allclose(first[0]["words"], second[0]["words"])

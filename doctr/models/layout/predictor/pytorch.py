@@ -71,10 +71,7 @@ class LayoutPredictor(nn.Module):
     ) -> list[dict[str, Any]]:
         if len(pages) == 0:
             return []
-        # Extract parameters from the preprocessor
-        preserve_aspect_ratio = self.pre_processor.resize.preserve_aspect_ratio
-        symmetric_pad = self.pre_processor.resize.symmetric_pad
-        assume_straight_pages = bool(self.model.assume_straight_pages)
+
         # This flag is needed to return the padding mask from the preprocessor
         self.pre_processor.resize.return_padding_mask = True
 
@@ -102,9 +99,7 @@ class LayoutPredictor(nn.Module):
         preds = _remove_padding(
             pages,
             [{"pred": box} for box in boxes],
-            preserve_aspect_ratio=preserve_aspect_ratio,
-            symmetric_pad=symmetric_pad,
-            assume_straight_pages=assume_straight_pages,
+            self.pre_processor.resize,
         )
         return [
             {"class_names": class_name, "boxes": pred["pred"], "scores": score}

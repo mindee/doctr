@@ -86,10 +86,7 @@ class TablePredictor(nn.Module):
     def _predict(self, pages: list[np.ndarray], **kwargs: Any) -> list[dict[str, Any]]:
         if len(pages) == 0:
             return []
-        # Extract parameters from the preprocessor
-        preserve_aspect_ratio = self.pre_processor.resize.preserve_aspect_ratio
-        symmetric_pad = self.pre_processor.resize.symmetric_pad
-        assume_straight_pages = bool(self.model.assume_straight_pages)
+
         # Dimension check
         if any(page.ndim != 3 for page in pages):
             raise ValueError("incorrect input shape: all pages are expected to be multi-channel 2D images.")
@@ -105,9 +102,7 @@ class TablePredictor(nn.Module):
         rectified = _remove_padding(
             pages,
             [{"polygons": pred["polygons"]} for pred in preds],
-            preserve_aspect_ratio=preserve_aspect_ratio,
-            symmetric_pad=symmetric_pad,
-            assume_straight_pages=assume_straight_pages,
+            self.pre_processor.resize,
         )
 
         results: list[dict[str, Any]] = []

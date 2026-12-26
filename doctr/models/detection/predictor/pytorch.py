@@ -80,11 +80,6 @@ class DetectionPredictor(nn.Module):
         if len(pages) == 0:
             return ([], []) if return_maps else []
 
-        # Extract parameters from the preprocessor
-        preserve_aspect_ratio = self.pre_processor.resize.preserve_aspect_ratio
-        symmetric_pad = self.pre_processor.resize.symmetric_pad
-        assume_straight_pages = bool(self.model.assume_straight_pages)
-
         # Dimension check
         if any(page.ndim != 3 for page in pages):
             raise ValueError("incorrect input shape: all pages are expected to be multi-channel 2D images.")
@@ -102,9 +97,7 @@ class DetectionPredictor(nn.Module):
         preds = _remove_padding(
             pages,
             [pred for batch in predicted_batches for pred in batch["preds"]],
-            preserve_aspect_ratio=preserve_aspect_ratio,
-            symmetric_pad=symmetric_pad,
-            assume_straight_pages=assume_straight_pages,
+            self.pre_processor.resize,
         )
 
         if return_maps:
