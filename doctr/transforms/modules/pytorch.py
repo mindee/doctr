@@ -75,13 +75,28 @@ class Resize(T.Resize):
         self.pad = pad
         self.return_padding_mask = return_padding_mask
 
+    def _size_and_padding(self, height: int, width: int) -> tuple[list[int], tuple[int, int, int, int]]:
+        """Fit an image to the canvas, returning (height, width) and (left, right, top, bottom) in pixels."""
+        h, w = self.size
+        if height * w > width * h:
+            size = [h, max(h * width // height, 1)]
+        else:
+            size = [max(w * height // width, 1), w]
+
+        if not self.pad:
+            return size, (0, 0, 0, 0)
+        dx, dy = w - size[1], h - size[0]
+        # With odd padding the extra pixel goes on the left or at the top.
+        left, top = (math.ceil(dx / 2), math.ceil(dy / 2)) if self.symmetric_pad else (0, 0)
+        return size, (left, dx - left, top, dy - top)
+
     def _resize_target(
         self,
         target: np.ndarray,
         raw_shape: Sequence[int],
         final_shape: Sequence[int],
         symmetric_pad: bool = False,
-        offset: tuple[int, int] = (0, 0),
+        offset: tuple[float, float] = (0, 0),
     ) -> np.ndarray:
         """Resize the target boxes according to the resizing of the image and the padding if needed"""
         target = target.copy()
@@ -150,13 +165,7 @@ class Resize(T.Resize):
             return sample.replace(image=img, mask=mask if resize_mask else sample.mask)
 
         else:
-            # Resize
-            # Multiply before dividing: an exact size is not truncated by a float error (e.g. 32 / (32 / 99) < 99)
-            if actual_ratio > target_ratio:
-                tmp_size = [self.size[0], max(int(self.size[0] * img.shape[-1] / img.shape[-2]), 1)]
-            else:
-                tmp_size = [max(int(self.size[1] * img.shape[-2] / img.shape[-1]), 1), self.size[1]]
-
+            tmp_size, _pad = self._size_and_padding(img.shape[-2], img.shape[-1])
             # Scale image
             img = F.resize(img, tmp_size, self.interpolation, antialias=True)
 
@@ -175,12 +184,6 @@ class Resize(T.Resize):
                 padding_mask = torch.ones(tmp_size, dtype=torch.bool, device=img.device)
 
             if self.pad and isinstance(self.size, (tuple, list)):
-                # Pad (inverted in pytorch)
-                _pad = (0, self.size[1] - img.shape[-1], 0, self.size[0] - img.shape[-2])
-
-                if self.symmetric_pad:
-                    half_pad = (math.ceil(_pad[1] / 2), math.ceil(_pad[3] / 2))
-                    _pad = (half_pad[0], _pad[1] - half_pad[0], half_pad[1], _pad[3] - half_pad[1])
                 # Pad image
                 img = pad(img, _pad)
 
@@ -196,13 +199,7 @@ class Resize(T.Resize):
 
             # In case boxes are provided, resize boxes if needed (for detection task if preserve aspect ratio)
             if target is not None:
-                if self.pad and self.symmetric_pad:
-                    offset = (
-                        half_pad[0] / img.shape[-1],
-                        half_pad[1] / img.shape[-2],
-                    )
-                else:
-                    offset = (0, 0)
+                offset = (_pad[0] / img.shape[-1], _pad[2] / img.shape[-2])
 
                 if isinstance(target, (str, int, np.integer)) or (isinstance(target, np.ndarray) and target.ndim < 2):
                     # Special case for class targets (e.g. orientation, font style), which are not boxes to resize

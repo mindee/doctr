@@ -226,6 +226,16 @@ def test_lynxtsr_invalid_canvas_size(input_shape):
         table_structure.lynxtsr(pretrained=False, input_shape=input_shape)
 
 
+def test_lynxtsr_predictor_rectangular_canvas():
+    # The grid spans the whole picture, even when the picture only takes up half of the canvas width.
+    model = table_structure.lynxtsr(pretrained=False, input_shape=(3, 96, 192))
+    predictor = table_structure.zoo.table_predictor(model, assume_straight_pages=True)
+    table = predictor([np.full((96, 96, 3), 255, dtype=np.uint8)])[0]
+    boxes = np.asarray([cell["geometry"] for cell in table["cells"]])
+    np.testing.assert_allclose(boxes[:, :2].min(axis=0), [0, 0])
+    np.testing.assert_allclose(boxes[:, 2:].max(axis=0), [1, 1])
+
+
 def test_lynxtsr_predictor_resize():
     # LynxTSR uses docTR's Resize with the table at the top left of the canvas, whatever padding the caller asks for
     predictor = table_structure.zoo.table_predictor(
