@@ -1115,6 +1115,18 @@ def test_iiithws_dataset(mock_iiithws_dataset):
     _validate_dataset_recognition_part(ds, input_size)
 
 
+def test_iiithws_dataset_split(tmpdir_factory):
+    root = tmpdir_factory.mktemp("iiit-hws")
+    label_file = root.join("IIIT-HWS-90K.txt")
+    label_file.write("".join(f"./{idx}.png word_{idx} 1 0\n" for idx in range(100)))
+    train_set, test_set = (datasets.IIITHWS(str(root), str(label_file), train=train) for train in (True, False))
+    train_labels, test_labels = ([label for _, label in ds.data] for ds in (train_set, test_set))
+    assert (len(train_labels), len(test_labels)) == (90, 10)
+    assert set(train_labels).isdisjoint(test_labels)
+    # The annotations are shuffled before the split
+    assert set(test_labels) != {f"word_{idx}" for idx in range(90, 100)}
+
+
 @pytest.mark.parametrize("use_polygons", [False, True])
 def test_detection_dataset_multiclass_missing_classes(mock_image_folder, tmpdir_factory, use_polygons):
     # Multi-class labels where some classes are absent (or every class is absent) in a given image
