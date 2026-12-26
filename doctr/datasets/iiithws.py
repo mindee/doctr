@@ -61,7 +61,7 @@ class IIITHWS(AbstractDataset):
 
         # Shuffle the dataset otherwise the test set will contain the same labels n times. The seed is fixed: the train
         # and the test sets are cut from the same order, whichever instance builds them
-        annotations = Random(0).sample(annotations, len(annotations))
+        annotations = Random(0).sample(annotations, len(annotations))  # nosec B311
         train_samples = int(len(annotations) * 0.9)
         set_slice = slice(train_samples) if self.train else slice(train_samples, None)
 
