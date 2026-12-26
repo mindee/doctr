@@ -6,7 +6,7 @@
 
 import numpy as np
 
-from ....datasets import encode_sequences
+from ....datasets import encode_sequences, encode_string
 from ..._utils import ConfidenceAggregation
 from ..core import RecognitionPostProcessor
 
@@ -36,7 +36,8 @@ class _MASTER:
             sos=len(self.vocab) + 1,
             pad=len(self.vocab) + 2,
         )
-        seq_len = [len(word) for word in gts]
+        # The encoding can normalize a label and change its number of characters
+        seq_len = [len(encode_string(word, self.vocab)) for word in gts]
         return encoded, seq_len
 
 
