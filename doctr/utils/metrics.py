@@ -300,8 +300,8 @@ class LocalizationConfusion:
         """Updates the metric
 
         Args:
-            gts: a set of relative bounding boxes either of shape (N, 4) or (N, 5) if they are rotated ones
-            preds: a set of relative bounding boxes either of shape (M, 4) or (M, 5) if they are rotated ones
+            gts: relative ground-truth bounding boxes of shape (N, 4) or (N, 4, 2) with ``use_polygons=True``
+            preds: relative predicted bounding boxes of shape (M, 4) or (M, 4, 2) with ``use_polygons=True``
         """
         if self.use_polygons:
             _check_gt_polygons(gts)
@@ -614,8 +614,8 @@ class OCRMetric:
         """Updates the metric
 
         Args:
-            gt_boxes: a set of relative bounding boxes either of shape (N, 4) or (N, 5) if they are rotated ones
-            pred_boxes: a set of relative bounding boxes either of shape (M, 4) or (M, 5) if they are rotated ones
+            gt_boxes: relative ground-truth bounding boxes of shape (N, 4) or (N, 4, 2) with ``use_polygons=True``
+            pred_boxes: relative predicted bounding boxes of shape (M, 4) or (M, 4, 2) with ``use_polygons=True``
             gt_labels: a list of N string labels
             pred_labels: a list of M string labels
         """
@@ -745,8 +745,8 @@ class DetectionMetric:
         """Updates the metric
 
         Args:
-            gt_boxes: a set of relative bounding boxes either of shape (N, 4) or (N, 5) if they are rotated ones
-            pred_boxes: a set of relative bounding boxes either of shape (M, 4) or (M, 5) if they are rotated ones
+            gt_boxes: relative ground-truth bounding boxes of shape (N, 4) or (N, 4, 2) with ``use_polygons=True``
+            pred_boxes: relative predicted bounding boxes of shape (M, 4) or (M, 4, 2) with ``use_polygons=True``
             gt_labels: an array of class indices of shape (N,)
             pred_labels: an array of class indices of shape (M,)
         """
