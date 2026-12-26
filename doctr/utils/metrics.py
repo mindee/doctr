@@ -915,6 +915,11 @@ class ObjectDetectionMetric:
         ap_per_iou = {}
 
         for iou_thresh in self.iou_thresholds:
+            # np.arange can drift up to four floating-point steps from the COCO grid.
+            # Correct only that noise, keeping custom cutoffs and the original result keys.
+            rounded = round(float(iou_thresh), 2)
+            tolerance = 4 * np.spacing(iou_thresh) if isinstance(iou_thresh, (np.float32, np.float64)) else 0.0
+            on_grid = abs(float(iou_thresh) - rounded) <= tolerance
             class_aps = []
 
             for c in classes:
@@ -992,7 +997,8 @@ class ObjectDetectionMetric:
                     best_gt = np.argmax(ious)
                     best_iou = ious[best_gt]
 
-                    if best_iou >= iou_thresh:
+                    threshold = iou_mat.dtype.type(rounded) if on_grid else iou_thresh
+                    if best_iou >= threshold:
                         tp[det_idx] = 1
                         gt_data["matched"][best_gt] = True
                     else:

@@ -624,6 +624,39 @@ def test_object_detection_metric_cases():
     assert summary["AP@[.75]"] == pytest.approx(1.0, abs=1e-6)
 
 
+@pytest.mark.parametrize("box_dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("threshold_dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("width, ap75, mean_ap", [(0.75, 1.0, 0.6), (0.749999, 0.0, 0.5), (0.95, 1.0, 1.0)])
+def test_object_detection_metric_threshold_boundary(box_dtype, threshold_dtype, width, ap75, mean_ap):
+    # A prediction covering exactly 75% of the target must count at .75 even with an np.arange grid.
+    thresholds = np.arange(0.5, 1.0, 0.05, dtype=threshold_dtype)
+    metric = metrics.ObjectDetectionMetric(iou_thresholds=thresholds)
+    metric.update(
+        np.array([[0, 0, 1, 1]], dtype=box_dtype),
+        np.array([[0, 0, width, 1]], dtype=box_dtype),
+        np.array([0]),
+        np.array([0]),
+        np.array([0.9]),
+    )
+    summary = metric.summary()
+    assert summary["AP@[.75]"] == ap75
+    assert summary["AP_per_IoU"][float(thresholds[5])] == ap75
+    assert summary["mAP@[.5:.95]"] == pytest.approx(mean_ap)
+
+
+def test_object_detection_metric_custom_threshold():
+    # The tolerance must not round arbitrary cutoffs to two decimal places.
+    metric = metrics.ObjectDetectionMetric(iou_thresholds=np.array([0.750001]))
+    metric.update(
+        np.array([[0, 0, 1, 1]]),
+        np.array([[0, 0, 0.75, 1]]),
+        np.array([0]),
+        np.array([0]),
+        np.array([0.9]),
+    )
+    assert metric.summary()["AP_per_IoU"] == {0.750001: 0.0}
+
+
 def _square(x, y):
     return [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]]
 
