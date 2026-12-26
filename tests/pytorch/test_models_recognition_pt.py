@@ -62,6 +62,23 @@ def test_recognition_models(arch_name, input_shape, train_mode, mock_vocab):
     assert hasattr(model, "from_pretrained")
 
 
+@pytest.mark.parametrize("arch_name", ["crnn_mobilenet_v3_small", "vitstr_small", "master", "parseq"])
+@pytest.mark.parametrize(
+    "vocab, label, length",
+    [
+        ["cafe\u0301\u00e9", "cafe\u0301", 5],  # in the vocab: encoded as it is
+        ["caf\u00e9", "cafe\u0301", 4],  # NFC composes the accent
+        ["\u0915\u093c\u0932\u092e", "\u0958\u0932\u092e", 4],  # NFC decomposes the nukta letter
+    ],
+)
+def test_recognition_target_lengths(arch_name, vocab, label, length):
+    model = recognition.__dict__[arch_name](pretrained=False, pretrained_backbone=False, vocab=vocab)
+    encoded, seq_len = model.build_target([label, vocab[0]])
+    assert seq_len == [length, 1]
+    # The lengths are the number of characters in the encoded labels
+    assert (encoded < len(vocab)).sum(axis=1).tolist() == seq_len
+
+
 @pytest.mark.parametrize(
     "post_processor, input_shape",
     [

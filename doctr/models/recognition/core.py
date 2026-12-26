@@ -6,7 +6,7 @@
 
 import numpy as np
 
-from doctr.datasets import encode_sequences
+from doctr.datasets import encode_sequences, encode_string
 from doctr.models._utils import (
     ConfidenceAggregation,
     _confidence_aggregation_repr,
@@ -37,7 +37,8 @@ class RecognitionModel(NestedObject):
             A tuple of 2 tensors: Encoded labels and sequence lengths (for each entry of the batch)
         """
         encoded = encode_sequences(sequences=gts, vocab=self.vocab, target_size=self.max_length, eos=len(self.vocab))
-        seq_len = [len(word) for word in gts]
+        # The encoding can normalize a label and change its number of characters
+        seq_len = [len(encode_string(word, self.vocab)) for word in gts]
         return encoded, seq_len
 
 
