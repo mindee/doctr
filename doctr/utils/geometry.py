@@ -218,6 +218,10 @@ def compute_expanded_shape(img_shape: tuple[int, int], angle: float) -> tuple[in
     Returns:
         the height and width of the rotated image
     """
+    # At a quarter turn, a tiny cosine residual can add a pixel when padding is rounded up.
+    if angle % 90 == 0:
+        return img_shape if angle % 180 == 0 else (img_shape[1], img_shape[0])
+
     points: np.ndarray = np.array([
         [img_shape[1] / 2, img_shape[0] / 2],
         [-img_shape[1] / 2, img_shape[0] / 2],
@@ -359,6 +363,16 @@ def _pad_width(image: np.ndarray, h_pad: int, w_pad: int) -> tuple[tuple[int, in
     return ((h_pad // 2, h_pad - h_pad // 2), (w_pad // 2, w_pad - w_pad // 2)) + ((0, 0),) * (image.ndim - 2)
 
 
+def _rotation_matrix(height: int, width: int, angle: float) -> np.ndarray:
+    """Rotate around the center of the pixel grid, whose indices run from 0 to size - 1."""
+    matrix = cv2.getRotationMatrix2D(((width - 1) / 2, (height - 1) / 2), angle, 1.0)
+    if angle % 90 == 0:
+        # At quarter turns the linear part is integral and translations are multiples of half a pixel.
+        # A tiny residual can otherwise leave nonzero pixels in the padding.
+        matrix = np.rint(2 * matrix) / 2
+    return matrix
+
+
 def rotate_image(
     image: np.ndarray,
     angle: float,
@@ -379,7 +393,7 @@ def rotate_image(
     # Compute the expanded padding
     exp_img: np.ndarray
     if expand:
-        exp_shape = compute_expanded_shape(image.shape[:2], angle)
+        exp_shape = compute_expanded_shape((image.shape[0], image.shape[1]), angle)
         h_pad, w_pad = (
             int(max(0, ceil(exp_shape[0] - image.shape[0]))),
             int(max(0, ceil(exp_shape[1] - image.shape[1]))),
@@ -389,7 +403,7 @@ def rotate_image(
         exp_img = image
 
     height, width = exp_img.shape[:2]
-    rot_mat = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1.0)
+    rot_mat = _rotation_matrix(height, width, angle)
     rot_img = cv2.warpAffine(exp_img, rot_mat, (width, height))
     if expand:
         # Pad to get the same aspect ratio
@@ -463,7 +477,7 @@ def straighten_page(
     ph_pad, pw_pad = exp_img.shape[:2]
 
     # Rotate around the padded image center
-    rot_mat = cv2.getRotationMatrix2D((pw_pad / 2, ph_pad / 2), angle, 1.0)
+    rot_mat = _rotation_matrix(ph_pad, pw_pad, angle)
     rotated = cv2.warpAffine(exp_img, rot_mat, (pw_pad, ph_pad))
     if rotated.ndim < exp_img.ndim:  # cv2 drops a singleton channel axis
         rotated = rotated[..., None]
@@ -482,7 +496,9 @@ def straighten_page(
         [[pl, pt, 1], [pl + w, pt, 1], [pl + w, pt + h, 1], [pl, pt + h, 1]],
         dtype=np.float64,
     ).T
-    rc = rot_mat @ corners
+    # The crop uses pixel edges. Project them in pixel-center coordinates, then shift back.
+    corners[:2] -= 0.5
+    rc = rot_mat @ corners + 0.5
     cx, cy = max(0, int(np.floor(rc[0].min()))), max(0, int(np.floor(rc[1].min())))
     cropped = rotated[cy:, cx:]
 
