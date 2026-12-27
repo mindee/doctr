@@ -487,6 +487,15 @@ def test_object_detection_metric_basic(gt_boxes, gt_labels, pred_boxes, pred_lab
     assert metric._preds == []
 
 
+def test_ap_repeated_and_unreached_recall_levels():
+    metric = metrics.ObjectDetectionMetric()
+    # A false positive at recall 0.5 must not hide the better precision
+    # at its first occurrence. The last quarter of levels is unreached.
+    recall = np.array([0.25, 0.5, 0.5, 0.75])
+    precision = np.array([1.0, 1.0, 2 / 3, 0.75])
+    assert metric._compute_ap(recall, precision) == pytest.approx((51 + 25 * 0.75) / 101)
+
+
 def test_object_detection_metric_cases():
     # Perfect match should yield mAP of 1
     metric = metrics.ObjectDetectionMetric()
