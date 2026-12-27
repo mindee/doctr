@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import Any, Literal, TypeAlias, cast
 
+import cv2
 import numpy as np
 
 from doctr.io.elements import Document, KIEPage, Page
@@ -249,11 +250,25 @@ class _OCRPredictor:
         self, pages: list[np.ndarray], seg_maps: list[np.ndarray]
     ) -> tuple[list[tuple[int, float]], list[int]]:
         general_pages_orientations = self._general_page_orientations(pages)
-        origin_page_orientations = [
-            estimate_orientation(seq_map, general_orientation)
-            for seq_map, general_orientation in zip(seg_maps, general_pages_orientations)
-        ]
+        origin_page_orientations = self._estimate_page_angles(pages, seg_maps, general_pages_orientations)
         return general_pages_orientations, origin_page_orientations
+
+    def _estimate_page_angles(
+        self,
+        pages: list[np.ndarray],
+        seg_maps: list[np.ndarray],
+        general_pages_orientations: list[tuple[int, float]],
+    ) -> list[int]:
+        angles = []
+        for page, seg_map, general_orientation in zip(pages, seg_maps, general_pages_orientations):
+            if not self.det_predictor.pre_processor.resize.preserve_aspect_ratio:
+                # A stretched map distorts the angles: give it back the proportions of the page
+                (h, w), (map_h, map_w) = page.shape[:2], seg_map.shape[:2]
+                scale = min(map_h / h, map_w / w)
+                matrix = np.array([[scale * w / map_w, 0, 0], [0, scale * h / map_h, 0]])
+                seg_map = cv2.warpAffine(seg_map, matrix, (map_w, map_h), flags=cv2.INTER_NEAREST)[..., None]
+            angles.append(estimate_orientation(seg_map, general_orientation))
+        return angles
 
     def _masked_classes(self) -> set[str]:
         """The layout classes masked out before text detection: the ignored regions, and the formula regions when
@@ -297,10 +312,7 @@ class _OCRPredictor:
         origin_pages_orientations = (
             origin_pages_orientations
             if origin_pages_orientations
-            else [
-                estimate_orientation(seq_map, general_orientation)
-                for seq_map, general_orientation in zip(seg_maps, general_pages_orientations)
-            ]
+            else self._estimate_page_angles(pages, seg_maps, general_pages_orientations)
         )
         if not self.preserve_original_coords:
             # expand to keep the corners of the rotated page (square pages included), then remove the padding
