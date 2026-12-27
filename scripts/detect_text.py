@@ -21,12 +21,14 @@ def _process_file(model, file_path: Path, out_format: str) -> None:
     if out_format not in ["txt", "json", "xml"]:
         raise ValueError(f"Unsupported output format: {out_format}")
 
-    if os.path.splitext(file_path)[1] in IMAGE_FILE_EXTENSIONS:
+    extension = os.path.splitext(file_path)[1].lower()
+    if extension in IMAGE_FILE_EXTENSIONS:
         doc = DocumentFile.from_images([file_path])
-    elif os.path.splitext(file_path)[1] in OTHER_EXTENSIONS:
+    elif extension in OTHER_EXTENSIONS:
         doc = DocumentFile.from_pdf(file_path)
     else:
         print(f"Skip unsupported file type: {file_path}")
+        return
 
     out = model(doc)
 
