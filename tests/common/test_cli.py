@@ -257,6 +257,16 @@ def test_parse_args_invalid_values(argv):
         _args(*argv)
 
 
+def test_parse_args_hocr_needs_straight_boxes():
+    # the hOCR exporter refuses rotated boxes, so the options that produce them must fail before the OCR
+    for output in (["--output", "results.hocr"], ["--format", "xml"]):
+        with pytest.raises(SystemExit):
+            _args("--no-assume_straight_pages", *output)
+        assert _args("--no-assume_straight_pages", "--export_as_straight_boxes", *output).export_as_straight_boxes
+    # the explicit format wins over the extension: this is not an hOCR export
+    assert _args("--no-assume_straight_pages", "--output", "results.xml", "--format", "json").format == "json"
+
+
 # Export format resolution
 
 
