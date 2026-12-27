@@ -677,6 +677,10 @@ def _parse_args(argv=None):
     if args.image_dir is not None and args.images != "referenced":
         parser.error("--image_dir is only used with --images referenced")
 
+    # The hOCR exporter only supports straight boxes: fail now rather than after the whole OCR
+    if _resolve_format(args) == "xml" and not (args.assume_straight_pages or args.export_as_straight_boxes):
+        parser.error("--no-assume_straight_pages requires --export_as_straight_boxes for the hOCR (XML) export")
+
     for name in ("bin_thresh", "box_thresh"):
         value = getattr(args, name)
         if value is not None and not 0.0 <= value <= 1.0:
