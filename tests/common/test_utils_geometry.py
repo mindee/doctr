@@ -215,12 +215,14 @@ def test_rotate_image():
     # Expand
     rotated = geometry.rotate_image(img, 30.0, expand=True, preserve_origin_shape=True)
     assert rotated.shape[:-1] == (32, 64)
-    assert rotated[0, :, 0].sum() <= 1
+    # Opposite corners of the centered rectangle should have equal coverage.
+    assert rotated[0, :, 0].sum() > 0
+    np.testing.assert_allclose(rotated[0, :, 0], rotated[-1, ::-1, 0], atol=1e-6)
 
     # Expand with 90° rotation
     rotated = geometry.rotate_image(img, 90.0, expand=True)
     assert rotated.shape[:-1] == (64, 128)
-    assert rotated[0, :, 0].sum() <= 1
+    np.testing.assert_array_equal(geometry.remove_image_padding(rotated), np.rot90(img))
 
     # Grayscale images (H, W) and (H, W, 1) are rotated like each channel of a color one
     img = np.random.default_rng(0).random((32, 64, 3), dtype=np.float32)
@@ -240,6 +242,22 @@ def test_rotate_image():
     rotated = geometry.rotate_image(img[..., :1], 90.0, expand=True)
     assert rotated.shape == (64, 128, 1)
     np.testing.assert_allclose(rotated, geometry.rotate_image(img, 90.0, expand=True)[..., :1], rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("angle", [-90, 90])
+@pytest.mark.parametrize("shape", [(3, 5), (8, 8), (30, 31), (31, 30)])
+def test_quarter_turn_preserves_page_pixels(angle, shape):
+    # Every pixel is distinct and nonzero, so only added padding can be removed.
+    h, w = shape
+    page = np.arange(1, h * w + 1, dtype=np.float32).reshape(shape)
+    expected = np.rot90(page, angle // 90)
+    rotated = geometry.rotate_image(page, angle, expand=True)
+    np.testing.assert_array_equal(geometry.remove_image_padding(rotated), expected)
+
+    straightened, m_inv = geometry.straighten_page(page, angle)
+    np.testing.assert_array_equal(straightened[:w, :h], expected)
+    original_corner = (w - 1, 0) if angle == 90 else (0, h - 1)
+    np.testing.assert_allclose(m_inv[:2, 2], original_corner, atol=1e-7)
 
 
 def test_remove_image_padding():
