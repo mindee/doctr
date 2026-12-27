@@ -17,6 +17,7 @@ from doctr.models._utils import (
     predict_by_chunks,
 )
 from doctr.models.predictor.base import _OCRPredictor
+from doctr.models.preprocessor import PreProcessor
 from doctr.utils import geometry
 
 
@@ -236,6 +237,28 @@ def test_straighten_pages_expand(shape):
     # A straight page is left unchanged
     out, _ = predictor._straighten_pages([page], [], [(0, 1.0)], [0])
     assert np.array_equal(out[0], page)
+
+
+@pytest.mark.parametrize("shape", [(1200, 600), (600, 1200)])
+def test_page_angle_on_stretched_maps(shape):
+    # With preserve_aspect_ratio=False the maps are stretched, the angle must still be the one of the page
+    predictor = _OCRPredictor.__new__(_OCRPredictor)
+    predictor.det_predictor = type("Det", (), {})()
+    predictor.det_predictor.pre_processor = PreProcessor((512, 512), batch_size=1, preserve_aspect_ratio=False)
+    predictor.page_orientation_predictor = lambda pages: [[0], [0], [1.0]]
+    predictor.preserve_original_coords = False
+    h, w = shape
+    text = np.zeros(shape, dtype=np.uint8)
+    for y in range(h // 4, 3 * h // 4, h // 20):
+        cv2.rectangle(text, (w // 5, y), (4 * w // 5, y + h // 80), 255, -1)
+    text = geometry.rotate_image(text, 10)
+    seg_map = cv2.resize(text, (512, 512), interpolation=cv2.INTER_NEAREST)[..., None]
+    page = np.stack([text] * 3, axis=-1)
+
+    _, angles = predictor._get_orientations([page], [seg_map])
+    assert angles == [-10]
+    out, _ = predictor._straighten_pages([page], [seg_map], [(0, 1.0)])
+    assert np.array_equal(out[0], geometry.remove_image_padding(geometry.rotate_image(page, -10, expand=True)))
 
 
 def test_align_hook_output():
