@@ -1037,11 +1037,12 @@ class ObjectDetectionMetric:
         precision = np.maximum.accumulate(precision[::-1])[::-1]
 
         recall_levels = np.linspace(0, 1, 101)
+        # Recall is nondecreasing and the precision envelope already holds
+        # each suffix maximum. Use the first occurrence for repeated recalls.
+        indices = np.searchsorted(recall, recall_levels, side="left")
         precisions = np.zeros_like(recall_levels)
-
-        for i, r in enumerate(recall_levels):
-            p = precision[recall >= r]
-            precisions[i] = np.max(p) if p.size > 0 else 0.0
+        reached = indices < recall.size
+        precisions[reached] = precision[indices[reached]]
 
         return float(np.mean(precisions))
 
