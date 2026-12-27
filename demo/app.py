@@ -41,7 +41,7 @@ def main(det_archs, reco_archs, layout_archs):
     # Choose your own image
     uploaded_file = st.sidebar.file_uploader("Upload files", type=["pdf", "png", "jpeg", "jpg"])
     if uploaded_file is not None:
-        if uploaded_file.name.endswith(".pdf"):
+        if uploaded_file.name.lower().endswith(".pdf"):
             doc = DocumentFile.from_pdf(uploaded_file.read())
         else:
             doc = DocumentFile.from_images(uploaded_file.read())
