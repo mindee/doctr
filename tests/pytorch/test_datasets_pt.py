@@ -1,6 +1,7 @@
 import json
 import os
 from contextlib import contextmanager
+from pathlib import Path
 from shutil import move
 
 import numpy as np
@@ -1086,6 +1087,27 @@ def test_cocotext_dataset(input_size, num_samples, rotate, recognition, detectio
 
     with pytest.raises(ValueError):
         datasets.COCOTEXT(*mock_cocotext_dataset, train=True, recognition_task=True, detection_task=True)
+
+
+def test_cocotext_several_annotations_per_image(tmp_path, mock_image_stream):
+    # The annotations of the images are interleaved, and only the legible ones are used
+    annotations = [(1, "a", "legible"), (2, "b", "legible"), (1, "c", "illegible"), (1, "d", "legible")]
+    labels = {
+        "imgs": {str(idx): {"id": idx, "set": "train", "file_name": f"{idx}.jpg"} for idx in (2, 1)},
+        "anns": {
+            str(idx): {"id": idx, "image_id": img_id, "bbox": [1, 1, 5, 5], "utf8_string": text, "legibility": leg}
+            for idx, (img_id, text, leg) in enumerate(annotations)
+        },
+    }
+    label_path = tmp_path / "cocotext.v2.json"
+    label_path.write_text(json.dumps(labels))
+    for idx in (1, 2):
+        (tmp_path / f"{idx}.jpg").write_bytes(mock_image_stream)
+
+    ds = datasets.COCOTEXT(str(tmp_path), str(label_path), train=True)
+
+    img_labels = [(Path(path).name, target["labels"]) for path, target in ds.data]
+    assert img_labels == [("2.jpg", ["b"]), ("1.jpg", ["a", "d"])]
 
 
 # NOTE: following datasets are only for recognition task

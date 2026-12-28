@@ -5,6 +5,7 @@
 
 import json
 import os
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,12 @@ class COCOTEXT(AbstractDataset):
         img_items = [img for img in data["imgs"].items() if (img[1]["set"] == "train") == train]
         box: list[float] | np.ndarray
 
+        # Group the annotations by image once (only legible text): the full dataset has too many to scan for every image
+        img_annotations: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for ann in data["anns"].values():
+            if ann["legibility"] == "legible":
+                img_annotations[ann["image_id"]].append(ann)
+
         for img_id, img_info in tqdm(img_items, desc="Preparing and Loading COCOTEXT", total=len(img_items)):
             img_path = os.path.join(img_folder, img_info["file_name"])
 
@@ -87,12 +94,7 @@ class COCOTEXT(AbstractDataset):
             if not os.path.exists(img_path):  # pragma: no cover
                 raise FileNotFoundError(f"Unable to locate {img_path}")
 
-            # Get annotations for the current image (only legible text)
-            annotations = [
-                ann
-                for ann in data["anns"].values()
-                if ann["image_id"] == int(img_id) and ann["legibility"] == "legible"
-            ]
+            annotations = img_annotations.get(int(img_id), [])
 
             # Some images have no annotations with readable text
             if not annotations:  # pragma: no cover
