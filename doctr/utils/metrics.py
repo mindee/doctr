@@ -140,23 +140,31 @@ def box_iou(boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
     Returns:
         the IoU matrix of shape (N, M)
     """
-    iou_mat: np.ndarray = np.zeros((boxes_1.shape[0], boxes_2.shape[0]), dtype=np.float32)
+    n, m = boxes_1.shape[0], boxes_2.shape[0]
+    if n == 0 or m == 0:
+        return np.zeros((n, m), dtype=np.float32)
 
-    if boxes_1.shape[0] > 0 and boxes_2.shape[0] > 0:
-        # Compute the areas in floating point: integer boxes overflow their dtype (e.g. int16 beyond 181 px a side)
-        boxes_1 = boxes_1.astype(np.result_type(boxes_1.dtype, np.float32))
-        boxes_2 = boxes_2.astype(np.result_type(boxes_2.dtype, np.float32))
-        l1, t1, r1, b1 = np.split(boxes_1, 4, axis=1)
-        l2, t2, r2, b2 = np.split(boxes_2, 4, axis=1)
+    # Compute areas in floating point to avoid integer overflow.
+    boxes_1 = boxes_1.astype(np.result_type(boxes_1.dtype, np.float32), copy=False)
+    boxes_2 = boxes_2.astype(np.result_type(boxes_2.dtype, np.float32), copy=False)
+    l1, t1, r1, b1 = np.split(boxes_1, 4, axis=1)
+    l2, t2, r2, b2 = boxes_2.T
+    areas_2 = (r2 - l2) * (b2 - t2)
 
-        left = np.maximum(l1, l2.T)
-        top = np.maximum(t1, t2.T)
-        right = np.minimum(r1, r2.T)
-        bot = np.minimum(b1, b2.T)
-
-        intersection = np.clip(right - left, 0, np.inf) * np.clip(bot - top, 0, np.inf)
-        union = (r1 - l1) * (b1 - t1) + ((r2 - l2) * (b2 - t2)).T - intersection
-        iou_mat = np.divide(intersection, union, out=np.zeros_like(intersection), where=union > 0)
+    # Only the output needs to span every pair. Keep each temporary near
+    # 1 MiB for float32, or one row when there are more candidates.
+    iou_mat = np.zeros((n, m), dtype=np.result_type(boxes_1, boxes_2))
+    rows = max(1, 262_144 // m)
+    for start in range(0, n, rows):
+        block = slice(start, start + rows)
+        width = np.minimum(r1[block], r2) - np.maximum(l1[block], l2)
+        height = np.minimum(b1[block], b2) - np.maximum(t1[block], t2)
+        np.maximum(width, 0, out=width)
+        np.maximum(height, 0, out=height)
+        intersection = width * height
+        areas_1 = (r1[block] - l1[block]) * (b1[block] - t1[block])
+        union = areas_1 + areas_2 - intersection
+        np.divide(intersection, union, out=iou_mat[block], where=union > 0)
 
     return iou_mat
 

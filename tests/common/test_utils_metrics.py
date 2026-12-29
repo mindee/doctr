@@ -52,6 +52,24 @@ def test_box_iou(box1, box2, iou, abs_tol):
         assert abs(iou_mat - iou) <= abs_tol
 
 
+def test_box_iou_across_row_blocks():
+    # The tail of the matrix contains a partial overlap and a zero-area pair.
+    boxes_1 = np.tile(np.array([0, 0, 300, 300], dtype=np.int16), (523, 1))
+    boxes_2 = np.tile(np.array([0, 0, 150, 150], dtype=np.float64), (513, 1))
+    boxes_1[-2] = [0, 0, 150, 300]
+    boxes_1[-1] = 0
+    boxes_2[-1] = 0
+
+    result = metrics.box_iou(boxes_1, boxes_2)
+
+    assert result.shape == (523, 513)
+    assert result.dtype == np.float64
+    np.testing.assert_array_equal(result[:-2, :-1], 0.25)
+    np.testing.assert_array_equal(result[-2, :-1], 0.5)
+    np.testing.assert_array_equal(result[-1], 0)
+    np.testing.assert_array_equal(result[:, -1], 0)
+
+
 @pytest.mark.parametrize(
     "rbox1, rbox2, iou, abs_tol",
     [
