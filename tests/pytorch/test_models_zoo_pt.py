@@ -362,6 +362,17 @@ def test_predictors_hooks_run_before_cropping(predictor_cls, assume_straight_pag
         predictor.add_hook(lambda preds: [p[1:] for p in preds])
     assert [word.value for word in _words(predictor([page]))] == ["200"]
 
+    # A hook reordering the boxes in place must not reorder the reference used to match their scores
+    def _reverse_boxes(preds):
+        pages = preds[CLASS_NAME] if isinstance(preds, dict) else preds
+        for page_boxes in pages:
+            page_boxes[:] = page_boxes[::-1]
+        return preds
+
+    predictor.hooks = [_reverse_boxes]
+    words = _words(predictor([page]))
+    assert {word.value: word.objectness_score for word in words} == pytest.approx({"10": 0.9, "100": 0.8, "200": 0.7})
+
     # Invalid outputs are reported
     predictor.hooks = [lambda preds: preds[0] if isinstance(preds, list) else list(preds.values())]
     with pytest.raises(ValueError):
