@@ -173,8 +173,10 @@ class KIEPredictor(nn.Module, _KIEPredictor):
 
         # Apply hooks to loc_preds if any, before the crops are extracted so that the hooked boxes are read
         if self.hooks:
-            # Pass a copy, so that a hook modifying its input in place does not alter the reference
-            hooked_preds: Any = {class_name: list(preds) for class_name, preds in dict_loc_preds.items()}
+            # Copy the boxes so in-place edits cannot change the reference used to match scores
+            hooked_preds: Any = {
+                class_name: [boxes.copy() for boxes in preds] for class_name, preds in dict_loc_preds.items()
+            }
             for hook in self.hooks:
                 hooked_preds = hook(hooked_preds)
             if not isinstance(hooked_preds, dict) or set(hooked_preds) != set(dict_loc_preds):

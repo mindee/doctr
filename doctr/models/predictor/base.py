@@ -564,8 +564,8 @@ class _OCRPredictor:
         """
         if not self.hooks:
             return loc_preds, objectness_scores
-        # Pass a copy of the list, so that a hook replacing the arrays in place does not alter the reference
-        hooked_preds: Any = list(loc_preds)
+        # Copy the boxes so in-place edits cannot change the reference used to match scores
+        hooked_preds: Any = [boxes.copy() for boxes in loc_preds]
         for hook in self.hooks:
             hooked_preds = hook(hooked_preds)
         return self._align_hook_output(loc_preds, hooked_preds, objectness_scores)
