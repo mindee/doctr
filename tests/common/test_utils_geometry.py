@@ -114,6 +114,14 @@ def test_resolve_enclosing_rbbox_straight_box():
     np.testing.assert_allclose(geometry.resolve_enclosing_rbbox([box]), expected, rtol=0, atol=1e-6)
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.float16])
+def test_remap_boxes_small_dtypes(dtype):
+    # The page dimensions exceed uint8 and the remapped coordinates lose precision in float16.
+    boxes = np.array([[[0, 0], [1, 0], [1, 1], [0, 1]]], dtype=dtype)
+    remapped = geometry.remap_boxes(boxes, (1080, 1920), (1200, 2000))
+    np.testing.assert_allclose(remapped, [[[0.02, 0.05], [0.98, 0.05], [0.98, 0.95], [0.02, 0.95]]])
+
+
 def test_remap_boxes():
     pred = geometry.remap_boxes(
         np.asarray([[[0.25, 0.25], [0.25, 0.75], [0.75, 0.25], [0.75, 0.75]]]), (10, 10), (20, 20)
