@@ -83,6 +83,7 @@ def _predictor(
         table_predictor(
             table_arch,
             pretrained=pretrained,
+            pretrained_backbone=pretrained_backbone,
             assume_straight_pages=assume_straight_pages,
             preserve_aspect_ratio=preserve_aspect_ratio,
             symmetric_pad=symmetric_pad,
