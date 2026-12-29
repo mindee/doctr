@@ -1,9 +1,11 @@
+import importlib
+
 import numpy as np
 import pytest
 import torch
 
 from doctr.io import read_img_as_numpy
-from doctr.models import table_structure
+from doctr.models import detection, ocr_predictor, recognition, table_predictor, table_structure
 from doctr.models.table_structure import LynxTSR, TableCenterNet
 from doctr.models.table_structure.predictor import TablePredictor
 from doctr.transforms import Resize
@@ -347,3 +349,26 @@ def test_lynxtsr_predict_regions(mock_table_image):
     assert table["num_rows"] >= 1 and table["num_cols"] >= 1 and len(table["cells"]) > 0
     assert all("words" in cell for cell in table["cells"])
     assert sorted(w for cell in table["cells"] for w in cell["words"]) == [0, 1]
+
+
+@pytest.mark.parametrize("arch_name", ["tablecenternet", "lynxtsr"])
+@pytest.mark.parametrize("pretrained_backbone", [True, False])
+def test_table_predictor_pretrained_backbone(arch_name, pretrained_backbone, monkeypatch):
+    backbones = {"tablecenternet": "starnet", "lynxtsr": "pplcnet"}
+    module = importlib.import_module(f"doctr.models.classification.{backbones[arch_name]}.pytorch")
+    loaded = []
+    monkeypatch.setattr(module, "load_pretrained_params", lambda *args, **kwargs: loaded.append(args[1]))
+
+    table_predictor(arch_name, pretrained=False, pretrained_backbone=pretrained_backbone)
+    assert bool(loaded) == pretrained_backbone
+
+    loaded.clear()
+    # Model instances for the detection and recognition models, so that only the table backbone is at play
+    ocr_predictor(
+        detection.db_mobilenet_v3_large(pretrained=False, pretrained_backbone=False),
+        recognition.crnn_mobilenet_v3_small(pretrained=False, pretrained_backbone=False),
+        pretrained_backbone=pretrained_backbone,
+        detect_tables=True,
+        table_arch=arch_name,
+    )
+    assert bool(loaded) == pretrained_backbone

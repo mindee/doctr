@@ -21,7 +21,11 @@ def _predictor(arch: Any, pretrained: bool, assume_straight_pages: bool = False,
     if isinstance(arch, str):
         if arch not in ARCHS:
             raise ValueError(f"unknown architecture '{arch}'")
-        _model = table_structure.__dict__[arch](pretrained=pretrained, assume_straight_pages=assume_straight_pages)
+        # Each architecture has its own default: only forward the value when it is given
+        backbone_kwargs = {k: v for k, v in kwargs.items() if k == "pretrained_backbone"}
+        _model = table_structure.__dict__[arch](
+            pretrained=pretrained, assume_straight_pages=assume_straight_pages, **backbone_kwargs
+        )
     else:
         allowed_archs = [table_structure.TableCenterNet, table_structure.LynxTSR, _CompiledModule]
         if not isinstance(arch, tuple(allowed_archs)):
