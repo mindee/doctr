@@ -173,6 +173,9 @@ def test_fill_table_grid_overlapping_spans():
     # The largest free rectangle from the top-left of a span: other cells right of it and below it
     taken = {(0, 2): 0, (2, 0): 1}
     assert _free_span(taken, 0, 2, 0, 2) == (1, 1) and _free_span({(0, 1): 0}, 0, 2, 0, 1) == (2, 0)
+    # Preserve the full width on equal areas (1 x 3 vs 3 x 1), then the full height (2 x 2 vs 4 x 1).
+    assert _free_span({(1, 1): 0}, 0, 2, 0, 2) == (0, 2)
+    assert _free_span({(1, 2): 0, (2, 1): 1}, 0, 3, 0, 2) == (3, 0)
     # A cell whose top-left is taken by a cell holding text gives its words to it
     cells = [[100, 100, 300, 200], [100, 100, 500, 200]]
     words = {"Total": _word(200, 150), "due": _word(400, 150)}
@@ -183,6 +186,19 @@ def test_fill_table_grid_overlapping_spans():
         for c in range(out_logic[:, 3].max() + 1)
     )
     assert " ".join(filter(None, (v for row in grid for v in row))) == "Total due"
+
+
+def test_fill_table_grid_largest_free_span():
+    # The last cell spans 3 x 3 slots and partly overlaps (1, 2) and (2, 1). Keeping a full row or column
+    # would leave the word at (150, 150) outside its cell. The largest free rectangle is 2 x 2.
+    cells = [[300, 0, 400, 100], [200, 100, 300, 200], [100, 200, 200, 300], [0, 300, 100, 400], [0, 0, 265, 265]]
+    logic = [[0, 0, 3, 3], [1, 1, 2, 2], [2, 2, 1, 1], [3, 3, 0, 0], [0, 2, 0, 2]]
+    words = [_word(350, 50), _word(250, 150), _word(150, 250), _word(50, 350), _word(150, 150)]
+    boxes, out_logic, cell_words, origin = fill_table_grid(np.asarray(cells), np.asarray(logic), np.asarray(words))
+    idx = origin.index(4)
+    assert out_logic[idx].tolist() == [0, 1, 0, 1]
+    np.testing.assert_allclose(boxes[idx], [0, 0, 200, 200])
+    assert cell_words[idx] == [4]
 
 
 def _rotated(box, angle, pivot=(500.0, 500.0)):

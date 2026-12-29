@@ -321,25 +321,26 @@ def _split_rows(grid: _Grid, line_height: float) -> None:
 
 
 def _free_span(taken: dict[tuple[int, int], int], rs: int, re: int, cs: int, ce: int) -> tuple[int, int]:
-    """The end row and column of the largest free rectangle within a span, from its (free) top-left: grown along the
-    columns then the rows, or along the rows then the columns"""
+    """The end row and column of the largest free rectangle anchored at the free top-left of a span"""
 
-    def free(rows: range, cols: range) -> bool:
-        return not any((r, c) in taken for r in rows for c in cols)
+    def free_end(row: int, right: int) -> int:
+        for col in range(cs, right + 1):
+            if (row, col) in taken:
+                return col - 1
+        return right
 
-    c1 = cs
-    while c1 < ce and free(range(rs, rs + 1), range(c1 + 1, c1 + 2)):
-        c1 += 1
-    r1 = rs
-    while r1 < re and free(range(r1 + 1, r1 + 2), range(cs, c1 + 1)):
-        r1 += 1
-    r2 = rs
-    while r2 < re and free(range(r2 + 1, r2 + 2), range(cs, cs + 1)):
-        r2 += 1
-    c2 = cs
-    while c2 < ce and free(range(rs, r2 + 1), range(c2 + 1, c2 + 2)):
-        c2 += 1
-    return (r1, c1) if (r1 - rs + 1) * (c1 - cs + 1) >= (r2 - rs + 1) * (c2 - cs + 1) else (r2, c2)
+    # Each row can only narrow the rectangle. Check the widest free rectangle at every height.
+    first_right = right = free_end(rs, ce)
+    best, best_area = (rs, right), right - cs + 1
+    for row in range(rs + 1, re + 1):
+        right = free_end(row, right)
+        if right < cs:
+            break
+        area = (row - rs + 1) * (right - cs + 1)
+        # On ties, keep the full available width if possible, otherwise prefer the taller rectangle.
+        if area > best_area or (area == best_area and best[1] < first_right):
+            best, best_area = (row, right), area
+    return best
 
 
 def _resolve_overlaps(grid: _Grid) -> None:
@@ -363,7 +364,7 @@ def _resolve_overlaps(grid: _Grid) -> None:
             grid.cell_words[owner[(rs, cs)]] += grid.cell_words[i]
             keep[i] = False
             continue
-        if any((r, c) in owner for r in range(rs, re + 1) for c in range(cs, ce + 1)):
+        if rs < re or cs < ce:
             re, ce = _free_span(owner, rs, re, cs, ce)
         if [rs, re, cs, ce] != grid.logic[i]:
             box = grid.boxes[i]
