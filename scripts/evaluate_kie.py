@@ -53,6 +53,7 @@ def main(args):
         testset = datasets.OCRDataset(
             img_folder=args.img_folder,
             label_file=args.label_file,
+            use_polygons=not args.eval_straight,
             sample_transforms=_transform,
         )
         sets = [testset]
@@ -87,12 +88,6 @@ def main(args):
             # GT
             gt_boxes = target["boxes"]
             gt_labels = target["labels"]
-
-            if args.img_folder and args.label_file:
-                x, y, w, h = gt_boxes[:, 0], gt_boxes[:, 1], gt_boxes[:, 2], gt_boxes[:, 3]
-                xmin, ymin = np.clip(x - w / 2, 0, 1), np.clip(y - h / 2, 0, 1)
-                xmax, ymax = np.clip(x + w / 2, 0, 1), np.clip(y + h / 2, 0, 1)
-                gt_boxes = np.stack([xmin, ymin, xmax, ymax], axis=-1)
 
             # Forward
             out: KIEDocument
