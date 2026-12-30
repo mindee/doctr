@@ -24,14 +24,14 @@ class KIEIn(BaseModel):
     reco_bs: int = Field(default=128, examples=[128])
     disable_page_orientation: bool = Field(default=False, examples=[False])
     disable_crop_orientation: bool = Field(default=False, examples=[False])
-    bin_thresh: float = Field(default=0.1, examples=[0.1])
-    box_thresh: float = Field(default=0.1, examples=[0.1])
+    bin_thresh: float | None = Field(default=None, examples=[0.3])
+    box_thresh: float | None = Field(default=None, examples=[0.1])
 
 
 class OCRIn(KIEIn, BaseModel):
     resolve_lines: bool = Field(default=True, examples=[True])
     resolve_blocks: bool = Field(default=False, examples=[False])
-    paragraph_break: float = Field(default=0.0035, examples=[0.0035])
+    paragraph_break: float = Field(default=0.035, examples=[0.035])
     detect_tables: bool = Field(default=False, examples=[False])
     detect_formulas: bool = Field(default=False, examples=[False])
 
@@ -47,8 +47,8 @@ class DetectionIn(BaseModel):
     preserve_aspect_ratio: bool = Field(default=True, examples=[True])
     symmetric_pad: bool = Field(default=True, examples=[True])
     det_bs: int = Field(default=2, examples=[2])
-    bin_thresh: float = Field(default=0.1, examples=[0.1])
-    box_thresh: float = Field(default=0.1, examples=[0.1])
+    bin_thresh: float | None = Field(default=None, examples=[0.3])
+    box_thresh: float | None = Field(default=None, examples=[0.1])
 
 
 class RecognitionOut(BaseModel):
