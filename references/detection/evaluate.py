@@ -39,7 +39,7 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False):
     # Reset val metric
     val_metric.reset()
     # Validation loop
-    val_loss, batch_cnt = 0, 0
+    val_loss, sample_cnt = 0.0, 0
     for images, targets in tqdm(val_loader):
         images = images.to(model_device(model), non_blocking=True)
         images = batch_transforms(images)
@@ -56,10 +56,10 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False):
                 # Remove scores
                 val_metric.update(gts=boxes_gt, preds=boxes_pred[:, :-1])
 
-        val_loss += out["loss"].item()
-        batch_cnt += 1
+        val_loss += out["loss"].item() * images.shape[0]
+        sample_cnt += images.shape[0]
 
-    val_loss /= batch_cnt
+    val_loss /= sample_cnt
     recall, precision, mean_iou = val_metric.summary()
     return val_loss, recall, precision, mean_iou
 

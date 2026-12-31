@@ -37,7 +37,7 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False):
     # Reset val metric
     val_metric.reset()
     # Validation loop
-    val_loss, batch_cnt = 0, 0
+    val_loss, sample_cnt = 0.0, 0
     pbar = tqdm(val_loader)
     for images, targets in pbar:
         try:
@@ -55,13 +55,13 @@ def evaluate(model, val_loader, batch_transforms, val_metric, amp=False):
                 words = []
             val_metric.update(targets, words)
 
-            val_loss += out["loss"].item()
-            batch_cnt += 1
+            val_loss += out["loss"].item() * images.shape[0]
+            sample_cnt += images.shape[0]
         except ValueError:
             pbar.write(f"unexpected symbol/s in targets:\n{targets} \n--> skip batch")
             continue
 
-    val_loss /= batch_cnt
+    val_loss /= sample_cnt
     result = val_metric.summary()
     return val_loss, result["raw"], result["unicase"]
 
