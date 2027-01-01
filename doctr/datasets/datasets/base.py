@@ -197,6 +197,10 @@ class _VisionDataset(_AbstractDataset):
             archive_path = Path(archive_path)
             dataset_path = archive_path.parent.joinpath(archive_path.stem)
             if not dataset_path.is_dir() or overwrite:
-                shutil.unpack_archive(archive_path, dataset_path)
+                if archive_path.suffix == ".zip":
+                    shutil.unpack_archive(archive_path, dataset_path)
+                else:
+                    # Keep tar members inside the dataset folder (the default from Python 3.14)
+                    shutil.unpack_archive(archive_path, dataset_path, filter="data")
 
         super().__init__(dataset_path if extract_archive else archive_path, **kwargs)
