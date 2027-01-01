@@ -1,3 +1,5 @@
+import io
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -219,3 +221,27 @@ def test_vision_dataset_extracts_an_archive_whose_url_has_a_query(tmp_path):
     )
     assert ds.root == tmp_path / "datasets" / "sample"
     assert (ds.root / "images" / "a.txt").read_text() == "a"
+
+
+def _vision_dataset_from_tar(tmp_path, *member_names):
+    (tmp_path / "datasets").mkdir()
+    with tarfile.open(tmp_path / "datasets" / "sample.tar.gz", "w:gz") as archive:
+        for name in member_names:
+            member = tarfile.TarInfo(name)
+            member.size = 1
+            archive.addfile(member, io.BytesIO(b"a"))
+    return datasets.datasets.VisionDataset(
+        "https://example.com/sample.tar.gz", extract_archive=True, download=True, cache_dir=str(tmp_path)
+    )
+
+
+def test_vision_dataset_extracts_a_tar_archive(tmp_path):
+    ds = _vision_dataset_from_tar(tmp_path, "images/a.txt")
+    assert (ds.root / "images" / "a.txt").read_text() == "a"
+
+
+def test_vision_dataset_rejects_a_tar_member_outside_of_its_folder(tmp_path):
+    # The first member creates the dataset folder, which "../.." then leaves
+    with pytest.raises(tarfile.OutsideDestinationError):
+        _vision_dataset_from_tar(tmp_path, "images/a.txt", "../../escaped.txt")
+    assert not (tmp_path / "escaped.txt").exists()
