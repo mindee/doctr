@@ -73,10 +73,10 @@ class LWDETRPostProcessor:
         Returns:
             IoU between the two polygons
         """
-        inter = cv2.intersectConvexConvex(
-            poly1.astype(np.float32),
-            poly2.astype(np.float32),
-        )[0]
+        # Scale the relative coordinates up (the IoU stays the same): OpenCV compares cross products of the corners with
+        # a fixed tolerance (1e-5), too large for 2 small boxes (e.g. a page number), found not to intersect at all
+        poly1, poly2 = poly1.astype(np.float32) * 1024, poly2.astype(np.float32) * 1024
+        inter = cv2.intersectConvexConvex(poly1, poly2)[0]
 
         if inter <= 0:
             return 0.0

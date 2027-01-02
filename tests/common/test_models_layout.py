@@ -64,3 +64,26 @@ def test_lwdetr_postprocessor():
     assert all(isinstance(s, float) for s in scores)
     assert all(s >= 0 for s in scores)
     assert len(labels) == len(scores)
+
+
+@pytest.mark.parametrize("assume_straight_pages", [True, False])
+@pytest.mark.parametrize(
+    "box, duplicate, num_kept",
+    [
+        # Boxes of the size of a page number
+        [(0.5, 0.95, 0.02, 0.012), (0.5, 0.95, 0.021, 0.011), 1],  # IoU = 0.88
+        [(0.5, 0.95, 0.016, 0.01), (0.501, 0.95, 0.016, 0.011), 1],  # IoU = 0.81
+        [(0.5, 0.95, 0.02, 0.012), (0.515, 0.95, 0.02, 0.012), 2],  # IoU = 0.14
+        # A paragraph
+        [(0.5, 0.5, 0.6, 0.1), (0.5, 0.5, 0.61, 0.11), 1],  # IoU = 0.89
+    ],
+)
+def test_lwdetr_postprocessor_small_boxes(assume_straight_pages, box, duplicate, num_kept):
+    postprocessor = LWDETRPostProcessor(num_classes=1, assume_straight_pages=assume_straight_pages)
+    logits = np.array([[[3.0], [2.0]]], dtype=np.float32)
+    # (cx, cy, w, h, sin, cos)
+    boxes = np.array([[(*box, 0, 1), (*duplicate, 0, 1)]], dtype=np.float32)
+
+    labels, bboxes, scores = postprocessor(logits, boxes)[0]
+
+    assert len(labels) == len(bboxes) == len(scores) == num_kept
